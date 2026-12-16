@@ -1,0 +1,82 @@
+[workspace]
+members = ["studio"]
+resolver = "3"
+
+[workspace.package]
+edition = "2024"
+rust-version = "1.95"
+license = "EUPL-1.2 OR MIT OR Apache-2.0"
+authors = ["Markus Mayer"]
+repository = "https://github.com/sunsided/fauna"
+
+[workspace.dependencies]
+# From git until the branch `feature/mesh-textures-mouse-capture` is released.
+# The branch `feature/shadow-hook`, until `Frame::cast_shadows` is in a release.
+game-toolkit = { path = "../game-toolkit-shadow-hook/crates/prelude", default-features = false }
+glam = "0.34"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+rust_2018_idioms = { level = "warn", priority = -1 }
+unused_qualifications = "warn"
+
+[workspace.lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+missing_docs_in_private_items = "warn"
+allow_attributes = "warn"
+dbg_macro = "warn"
+todo = "warn"
+mod_module_files = "deny"
+
+[package]
+name = "fauna"
+version = "0.1.0"
+description = "Seeded trees, bushes, flowers, grass, climbers and moss for game-toolkit, with automatic levels of detail."
+keywords = ["gamedev", "procedural", "vegetation", "lod", "game-toolkit"]
+categories = ["game-development", "graphics"]
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+# The name is taken on crates.io, and the toolkit comes from git.
+publish = false
+
+[features]
+default = ["toolkit"]
+## The renderer for game-toolkit. Without it the crate only generates meshes and textures.
+toolkit = ["dep:game-toolkit"]
+## `Serialize` and `Deserialize` for species.
+serde = ["dep:serde"]
+
+[dependencies]
+bytemuck = { version = "1.25", features = ["derive"] }
+game-toolkit = { workspace = true, optional = true }
+glam = { workspace = true }
+libm = "0.2"
+serde = { version = "1", features = ["derive"], optional = true }
+
+[dev-dependencies]
+serde_json = "1"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+criterion = { version = "0.8", default-features = false }
+pollster = "1"
+
+[[bench]]
+name = "plants"
+harness = false
+
+[lints]
+workspace = true
+
+# Growth and texture painting are tight loops: unoptimized they are unusable.
+[profile.dev]
+opt-level = 2
+
+[profile.dev.package."*"]
+opt-level = 3
+
+[profile.release]
+lto = "thin"

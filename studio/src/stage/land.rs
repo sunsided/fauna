@@ -1,0 +1,310 @@
+//! Endless ground for the landscape scene: hills, valleys with marshes, and biomes by climate.
+
+use std::collections::BTreeMap;
+
+use fauna::math::{float, index, lerp, smoothstep};
+use fauna::seed::Key;
+use fauna::{Seed, Spot};
+use game_toolkit::prelude::{
+    Frame, Graphics, MaterialId, MeshId, MeshInstance, MeshVertex, transform,
+};
+use glam::{Vec2, Vec3};
+
+/// How far the land can be seen in metres.
+pub const VIEW: f32 = 1500.0;
+/// Edge of the smallest pieces of ground in metres.
+const PIECE: f32 = 48.0;
+/// How often a piece can double in size.
+const SIZES: u32 = 5;
+/// Squares along an edge of a piece.
+const STEPS: u32 = 24;
+/// Pieces made per frame, at most.
+const BUDGET: usize = 2;
+
+/// The numbers of the biomes, in the order of [`fauna::Biome::presets`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Kind {
+    /// Oaks and birches.
+    Woodland,
+    /// Spruces.
+    Taiga,
+    /// Flowers and high grass.
+    Meadows,
+    /// Reed and willows.
+    Wetland,
+    /// Palms.
+    PalmGrove,
+}
+
+/// A piece of ground: its size as a power of two, and its place in multiples of that size.
+type Piece = (u32, [i32; 2]);
+
+/// The shape of the land.
+#[derive(Clone, Copy, Debug)]
+pub struct Land {
+    /// Its random numbers.
+    key: Key,
+}
+
+impl Land {
+    /// The land with the number `seed`.
+    pub const fn new(seed: u32) -> Self {
+        Self {
+            key: Key::new(Seed(seed)),
+        }
+    }
+
+    /// Smooth noise from 0 to 1 with blobs `size` metres wide. Each `layer` is another noise.
+    fn noise(self, layer: u32, p: Vec2, size: f32) -> f32 {
+        self.key.child(layer).noise2(p / size)
+    }
+
+    /// Height of the ground in metres.
+    pub fn height(self, p: Vec2) -> f32 {
+        let broad = self.noise(0, p, 520.0);
+        let hills = self.noise(1, p, 170.0);
+        let bumps = self.noise(2, p, 48.0);
+        let rough = smoothstep(0.35, 0.75, broad);
+
+        lerp(-6.0, 95.0, smoothstep(0.15, 0.95, broad))
+            + hills * lerp(6.0, 48.0, rough)
+            + bumps * lerp(1.0, 7.0, rough)
+    }
+
+    /// The biome at a place with the given height.
+    fn kind(self, p: Vec2, height: f32) -> Kind {
+        let warm = self.noise(3, p, 700.0) - height * 0.0035;
+        let wet = self.noise(4, p, 330.0);
+        if height < 13.0 && wet > 0.42 {
+            Kind::Wetland
+        } else if warm < 0.27 {
+            Kind::Taiga
+        } else if warm > 0.56 {
+            Kind::PalmGrove
+        } else if wet > 0.5 {
+            Kind::Woodland
+        } else {
+            Kind::Meadows
+        }
+    }
+
+    /// An open place to start at: the nearest meadow to the middle that is some way across.
+    pub fn clearing(self) -> Vec2 {
+        /// Metres between the places to try.
+        const STEP: f32 = 40.0;
+        let is_open = |p: Vec2| {
+            let around = [Vec2::ZERO, Vec2::X, Vec2::Y, -Vec2::X, -Vec2::Y].map(|d| p + d * 60.0);
+            around
+                .iter()
+                .all(|&p| self.kind(p, self.height(p)) == Kind::Meadows)
+        };
+        let places = (0..80_u16)
+            .flat_map(|z| (0..80_u16).map(move |x| Vec2::new(f32::from(x), f32::from(z)) - 40.0));
+        let open = places.map(|p| p * STEP).filter(|&p| is_open(p));
+
+        open.min_by(|a, b| a.length().total_cmp(&b.length()))
+            .unwrap_or_default()
+    }
+
+    /// What plants need to know about a place.
+    pub fn spot(self, x: f32, z: f32) -> Spot {
+        let p = Vec2::new(x, z);
+        let height = self.height(p);
+
+        Spot {
+            height,
+            biome: Some(self.kind(p, height) as usize),
+        }
+    }
+
+    /// sRGB colour of the ground.
+    fn color(self, p: Vec2, height: f32) -> [f32; 3] {
+        match self.kind(p, height) {
+            Kind::Woodland => [0.27, 0.31, 0.15],
+            Kind::Taiga => [0.24, 0.29, 0.18],
+            Kind::Meadows => [0.44, 0.48, 0.21],
+            Kind::Wetland => [0.30, 0.34, 0.17],
+            Kind::PalmGrove => [0.58, 0.54, 0.30],
+        }
+    }
+
+    /// The mesh of a piece, with an edge that hangs down to cover gaps to coarser ones.
+    fn mesh(self, (size, at): Piece) -> (Vec<MeshVertex>, Vec<u32>) {
+        let edge = edge(size);
+        let step = edge / float(STEPS);
+        let low = corner(at) * edge;
+        let row = STEPS + 3;
+        let mut vertices = Vec::with_capacity(index(row * row));
+        for z in 0..row {
+            for x in 0..row {
+                let inner = Vec2::new(
+                    float(x.clamp(1, STEPS + 1) - 1),
+                    float(z.clamp(1, STEPS + 1) - 1),
+                );
+                let p = low + inner * step;
+                let height = self.height(p);
+                let slope = |d: Vec2| (self.height(p + d) - height) / d.length();
+                let normal =
+                    Vec3::new(-slope(Vec2::X * step), 1.0, -slope(Vec2::Y * step)).normalize();
+                let is_hem = x == 0 || z == 0 || x == row - 1 || z == row - 1;
+                let drop = if is_hem { step * 1.5 } else { 0.0 };
+                let [r, g, b] = self.color(p, height);
+                let vertex = MeshVertex::new([p.x, height - drop, p.y], normal.to_array());
+                vertices.push(vertex.with_color([r, g, b, 1.0]));
+            }
+        }
+        let quads = (0..row - 1).flat_map(|z| (0..row - 1).map(move |x| z * row + x));
+        let indices = quads.flat_map(|i| [i, i + row, i + 1, i + 1, i + row, i + row + 1]);
+
+        (vertices, indices.collect())
+    }
+}
+
+/// The edge of a piece in metres.
+fn edge(size: u32) -> f32 {
+    PIECE * float(1 << size)
+}
+
+/// The lowest corner of a piece with the edge 1.
+#[expect(clippy::cast_precision_loss, reason = "pieces are few")]
+const fn corner(at: [i32; 2]) -> Vec2 {
+    Vec2::new(at[0] as f32, at[1] as f32)
+}
+
+/// The pieces of ground around the camera.
+#[derive(Default)]
+pub struct Ground {
+    /// The meshes that are there.
+    meshes: BTreeMap<Piece, MeshId>,
+    /// The pieces to draw.
+    shown: Vec<MeshId>,
+}
+
+impl Ground {
+    /// Remove all ground.
+    pub fn clear(&mut self, gfx: &mut Graphics) {
+        self.shown.clear();
+        for mesh in std::mem::take(&mut self.meshes).into_values() {
+            gfx.remove_mesh(mesh);
+        }
+    }
+
+    /// Make the ground around `eye`, coarser in the distance. Returns whether all of it is there.
+    pub fn update(&mut self, gfx: &mut Graphics, land: Land, eye: Vec3) -> bool {
+        let eye = Vec2::new(eye.x, eye.z);
+        let mut wanted = Vec::new();
+        let size = SIZES - 1;
+        let middle = (eye / edge(size)).floor();
+        #[expect(clippy::cast_possible_truncation, reason = "floats saturate")]
+        let [x, z] = [middle.x as i32, middle.y as i32];
+        for dz in -2..=2 {
+            for dx in -2..=2 {
+                split(
+                    (size, [x.saturating_add(dx), z.saturating_add(dz)]),
+                    eye,
+                    &mut wanted,
+                );
+            }
+        }
+
+        let missing: Vec<_> = wanted
+            .iter()
+            .filter(|p| !self.meshes.contains_key(p))
+            .copied()
+            .collect();
+        for &piece in missing.iter().take(if self.shown.is_empty() {
+            usize::MAX
+        } else {
+            BUDGET
+        }) {
+            let (vertices, indices) = land.mesh(piece);
+            self.meshes
+                .insert(piece, gfx.create_mesh(&vertices, &indices));
+        }
+        if missing.len() > BUDGET && !self.shown.is_empty() {
+            // Keep the old ground until the new one is complete.
+            return false;
+        }
+
+        self.shown = wanted
+            .iter()
+            .filter_map(|p| self.meshes.get(p))
+            .copied()
+            .collect();
+        self.meshes.retain(|piece, mesh| {
+            let keep = wanted.contains(piece);
+            if !keep {
+                gfx.remove_mesh(*mesh);
+            }
+            keep
+        });
+
+        true
+    }
+
+    /// Draw it.
+    pub fn draw(&self, gfx: &mut Graphics, frame: &mut Frame, look: MaterialId) {
+        let mut painter = frame.painter(gfx);
+        let instance =
+            MeshInstance::new(transform::identity(), [1.0; 4]).with_params([2.0, 0.0, 0.0, 0.0]);
+        for &mesh in &self.shown {
+            painter.mesh_ex(mesh, instance, look);
+        }
+    }
+}
+
+/// Add `piece` to `wanted`, or its four quarters if it is close to the camera.
+fn split(piece: Piece, eye: Vec2, wanted: &mut Vec<Piece>) {
+    let (size, [x, z]) = piece;
+    let low = corner([x, z]) * edge(size);
+    let distance = eye.distance(eye.clamp(low, low + edge(size)));
+    if distance > VIEW {
+        return;
+    }
+    if size == 0 || distance > edge(size) * 0.9 {
+        wanted.push(piece);
+        return;
+    }
+
+    for [dx, dz] in [[0, 0], [1, 0], [0, 1], [1, 1]] {
+        split((size - 1, [x * 2 + dx, z * 2 + dz]), eye, wanted);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pieces_cover_the_view_once() {
+        let eye = Vec2::new(13.0, -700.0);
+        let mut wanted = Vec::new();
+        let size = SIZES - 1;
+        for z in -4..=3 {
+            for x in -3..=3 {
+                split((size, [x, z]), eye, &mut wanted);
+            }
+        }
+        for p in [eye, eye + 100.0, eye + Vec2::new(-900.0, 500.0)] {
+            let covering = wanted.iter().filter(|(size, at)| {
+                let low = corner(*at) * edge(*size);
+                p.cmpge(low).all() && p.cmplt(low + edge(*size)).all()
+            });
+            assert_eq!(covering.count(), 1, "{p}");
+        }
+        assert!(wanted.len() < 400, "{}", wanted.len());
+    }
+
+    #[test]
+    fn all_biomes_occur() {
+        let land = Land::new(42);
+        let mut seen = [0_u32; 5];
+        for i in 0..40_u16 {
+            for j in 0..40_u16 {
+                let spot = land.spot(f32::from(i) * 120.0, f32::from(j) * 120.0);
+                seen[spot.biome.unwrap_or(0)] += 1;
+            }
+        }
+        assert!(seen.iter().all(|&n| n > 40), "{seen:?}");
+    }
+}

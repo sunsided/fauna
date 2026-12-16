@@ -1,0 +1,192 @@
+// Draws stems, leaves and moss. The toolkit's `MATERIAL_WGSL` and `common.wgsl` come before this
+// file.
+
+// A species. Mirrors `Params` in `src/render/look.rs`.
+struct Params {
+    // How far it moves in metres: the whole plant, its limbs, its leaves. w: how much moss grows
+    // on the bark.
+    motion: vec4<f32>,
+    // Linear colour of that moss. w: 1 for pixel art.
+    moss: vec4<f32>,
+    // x: how glossy leaves are; y: how far up the trunk moss grows, in metres.
+    surface: vec4<f32>,
+};
+
+@group(2) @binding(1) var<uniform> params: Params;
+@group(2) @binding(2) var plant_color: texture_2d_array<f32>;
+@group(2) @binding(3) var plant_normal: texture_2d_array<f32>;
+@group(2) @binding(4) var plant_sampler: sampler;
+
+struct PlantIn {
+    @location(0) pos: vec3<f32>,
+    // w: above 0.5 for leaves, below -0.5 for moss.
+    @location(1) normal: vec4<f32>,
+    @location(2) uv: vec2<f32>,
+    @location(3) wind: vec4<f32>,
+    @location(4) tint: vec4<f32>,
+    // xyz: where the plant stands; w: its scale.
+    @location(5) place: vec4<f32>,
+    // x: turn around y; y: fade, see `faded`; z: random number; w: level of detail.
+    @location(6) look: vec4<f32>,
+};
+
+struct PlantOut {
+    @builtin(position) clip: vec4<f32>,
+    @location(0) world: vec3<f32>,
+    @location(1) normal: vec3<f32>,
+    @location(2) uv: vec2<f32>,
+    // Colour variation, sky, height within moss, density of moss.
+    @location(3) tint: vec4<f32>,
+    // Layer, kind, fade, level of detail.
+    @location(4) @interpolate(flat) what: vec4<f32>,
+    // Height above the foot of the plant.
+    @location(5) height: f32,
+};
+
+const UV_RANGE: f32 = 16.0;
+
+// How far the wind moves a vertex, in world space.
+fn wind_offset(world: vec3<f32>, normal: vec3<f32>, weights: vec4<f32>, place: vec4<f32>, random: f32) -> vec3<f32> {
+    let t = scene.eye_time.w;
+    let blow = vec3<f32>(globals.wind.x, 0.0, globals.wind.y);
+    let strength = globals.wind.z;
+    let g = gust(place.xz);
+    let phase = weights.z * 6.2832 + random * 6.2832;
+    let trunk = blow * (g + 0.12 * sin(t * 1.7 + random * 6.28)) * weights.x * params.motion.x;
+    let limb = (blow * (0.45 * g + 0.4 * sin(t * 1.9 + phase)) + vec3<f32>(0.0, 0.35 * sin(t * 2.6 + phase * 1.7), 0.0))
+        * weights.y * params.motion.y;
+    let quick = sin(t * 6.1 + phase * 3.0 + dot(world, vec3<f32>(5.1, 3.7, 4.3)));
+    let leaf = (normal * quick + blow * 0.4 * g) * weights.w * params.motion.z * (0.4 + 0.6 * abs(g));
+    return (trunk + limb + leaf) * strength * place.w;
+}
+
+fn place_plant(in: PlantIn) -> PlantOut {
+    var out: PlantOut;
+    let is_moss = in.normal.w < -0.5;
+    let normal = turn_y(in.normal.xyz, in.look.x);
+    var world = turn_y(in.pos, in.look.x) * in.place.w + in.place.xyz;
+    if !is_moss {
+        world += wind_offset(world, normal, in.wind, in.place, in.look.z);
+    }
+    out.clip = camera.view_proj * vec4<f32>(world, 1.0);
+    out.world = world;
+    out.normal = normal;
+    out.uv = in.uv * UV_RANGE;
+    out.tint = vec4<f32>(in.tint.xy, in.tint.w, in.wind.w);
+    out.what = vec4<f32>(round(in.tint.z * 255.0), in.normal.w, in.look.y, in.look.w);
+    out.height = in.pos.y;
+    return out;
+}
+
+@vertex
+fn vs_plant(in: PlantIn) -> PlantOut {
+    return place_plant(in);
+}
+
+// `n` bent by the normal map, with the surface directions from how the texture lies on screen.
+fn bend_normal(n: vec3<f32>, world: vec3<f32>, uv: vec2<f32>, bump: vec2<f32>) -> vec3<f32> {
+    let dx = dpdx(world);
+    let dy = dpdy(world);
+    let du = vec2<f32>(dpdx(uv.x), dpdy(uv.x));
+    let dv = vec2<f32>(dpdx(uv.y), dpdy(uv.y));
+    let a = cross(dy, n);
+    let b = cross(n, dx);
+    let t = a * du.x + b * du.y;
+    let s = a * dv.x + b * dv.y;
+    let scale = 1.0 / sqrt(max(max(dot(t, t), dot(s, s)), 1e-20));
+    return normalize(n + (t * bump.x + s * bump.y) * scale);
+}
+
+// The surface of a plant at a pixel.
+struct Surface {
+    // Linear colour.
+    color: vec3<f32>,
+    // Coverage, sharp at the edges.
+    alpha: f32,
+    normal: vec3<f32>,
+    sky: f32,
+    glow: f32,
+    gloss: f32,
+};
+
+fn plant_surface(in: PlantOut) -> Surface {
+    let layer = i32(in.what.x);
+    let color = textureSample(plant_color, plant_sampler, in.uv, layer);
+    let bump = textureSample(plant_normal, plant_sampler, in.uv, layer);
+    let is_pixel = params.moss.w > 0.5;
+
+    var out: Surface;
+    let smooth_normal = normalize(in.normal);
+    let bent = bend_normal(smooth_normal, in.world, in.uv, bump.xy * 2.0 - 1.0);
+    out.normal = select(bent, smooth_normal, is_pixel);
+    out.sky = in.tint.y;
+    out.gloss = 0.0;
+
+    // Each leaf is a little brighter or darker, and warmer or cooler.
+    let vary = in.tint.x * 2.0 - 1.0;
+    out.color = color.rgb * (1.0 + 0.16 * vary) * vec3<f32>(1.0 + 0.10 * vary, 1.0, 1.0 - 0.12 * vary);
+
+    // A strand of moss shows up to its own height.
+    let reach = bump.b * in.tint.w;
+    let shell = in.tint.z;
+    let cut = select(reach - shell * 0.95, in.tint.w - 0.25 * bump.b - 0.05, shell < 0.01);
+    // Browsers want derivatives outside of all branches.
+    let leaf_alpha = sharpen(color.a, fwidth(color.a));
+    let moss_alpha = sharpen(cut + 0.5, fwidth(cut));
+
+    if in.what.y > 0.5 {
+        out.alpha = leaf_alpha;
+        out.glow = bump.a;
+        out.gloss = params.surface.x;
+    } else if in.what.y < -0.5 {
+        out.alpha = moss_alpha;
+        out.color *= mix(0.40, 1.15, sqrt(shell)) * mix(0.7, 1.0, in.tint.w);
+        out.glow = 0.35 * shell;
+        out.sky = mix(0.55, 1.0, shell);
+    } else {
+        out.alpha = 1.0;
+        out.glow = 0.0;
+        let low = 1.0 - smoothstep(0.0, max(params.surface.y, 0.01), in.height);
+        let cover = smoothstep(0.35, 0.8, 0.45 * out.normal.y + 0.55 * low + 0.35 * (1.0 - bump.b) + 0.12 * smooth_normal.z);
+        out.color = mix(out.color, params.moss.rgb * (0.6 + 0.6 * bump.b), cover * params.motion.w);
+    }
+    return out;
+}
+
+@fragment
+fn fs_plant(in: PlantOut) -> @location(0) vec4<f32> {
+    let s = plant_surface(in);
+    if faded(in.clip.xy, in.what.z) || s.alpha <= 0.0 {
+        discard;
+    }
+    if globals.debug.y < 0.5 && s.alpha < 0.5 {
+        discard;
+    }
+
+    var color = s.color * plant_light(in.world, s.normal, s.glow, s.sky);
+    let view = normalize(scene.eye_time.xyz - in.world);
+    let shine = pow(max(dot(s.normal, normalize(view + scene.dir_direction.xyz)), 0.0), 40.0);
+    color += scene.dir_color.rgb * shine * s.gloss * s.sky;
+    if globals.debug.x > 0.5 {
+        color = mix(color, level_color(in.what.w) * (0.2 + dot(color, vec3<f32>(0.6))), 0.75);
+    }
+    return vec4<f32>(scene_fog(in.world, color), s.alpha);
+}
+
+@vertex
+fn vs_plant_shadow(in: PlantIn) -> PlantOut {
+    var out = place_plant(in);
+    if in.normal.w < -0.5 {
+        // Moss is too thin for a shadow of its own.
+        out.clip = vec4<f32>(0.0, 0.0, -2.0, 1.0);
+    }
+    return out;
+}
+
+@fragment
+fn fs_plant_shadow(in: PlantOut) {
+    let alpha = textureSample(plant_color, plant_sampler, in.uv, i32(in.what.x)).a;
+    if in.what.y > 0.5 && alpha < 0.5 {
+        discard;
+    }
+}

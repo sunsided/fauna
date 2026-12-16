@@ -1,0 +1,563 @@
+//! Drawing plants in a game-toolkit game.
+//!
+//! ```mermaid
+//! flowchart LR
+//!     A[add_species / add_hosted] --> B[place]
+//!     B --> C[prepare: cull, levels of detail]
+//!     C --> D[draw]
+//! ```
+
+mod batch;
+mod cull;
+mod grass;
+mod horizon;
+mod impostor;
+mod landscape;
+mod look;
+mod mesh;
+mod pipeline;
+
+use std::collections::BTreeMap;
+
+use bytemuck::{Pod, Zeroable};
+use game_toolkit::prelude::{CustomPass, Graphics, ShadowCast, wgpu};
+use glam::Vec3;
+
+use crate::math::{count, index};
+use crate::mesh::{Finish, LEVELS, PlantMesh};
+use crate::seed::{Key, Purpose, Seed};
+use crate::species::{Habit, Species};
+use crate::surface::Host;
+use batch::Batch;
+use cull::{Blend, Cells, View};
+pub use cull::{SWITCH, SWITCH_MESH};
+pub use grass::Field;
+use grass::{LawnId, Lawns};
+pub use horizon::Hill;
+use horizon::Horizon;
+use impostor::Baker;
+pub use landscape::{Landscape, Spot};
+use look::Looks;
+use mesh::GpuMesh;
+use pipeline::{Layouts, Pipelines};
+
+/// Number of levels of detail: the meshes, and the impostor after them.
+pub const SHOWN: usize = LEVELS + 1;
+
+/// Where a plant stands.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Placement {
+    /// Position of its foot.
+    pub pos: Vec3,
+    /// Turn around the vertical axis in radians.
+    pub yaw: f32,
+    /// Size relative to the species'.
+    pub scale: f32,
+    /// Picks one of the species' variants, and details that differ from plant to plant.
+    pub seed: u32,
+}
+
+/// Plants of one species, from [`Plants::add_species`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct SpeciesId(usize);
+
+/// The wind.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Breeze {
+    /// The direction it blows to, on the ground. Does not need to be a unit vector.
+    pub direction: [f32; 2],
+    /// Its strength. 0 for calm, 1 for a fresh breeze.
+    pub strength: f32,
+    /// How uneven it is, from 0 to 1.
+    pub gusts: f32,
+}
+
+impl Default for Breeze {
+    fn default() -> Self {
+        Self {
+            direction: [1.0, 0.35],
+            strength: 0.5,
+            gusts: 0.8,
+        }
+    }
+}
+
+/// Settings that can change at any time.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Settings {
+    /// The wind.
+    pub wind: Breeze,
+    /// How much detail to show: 2 keeps each level up to twice the distance.
+    pub detail: f32,
+    /// Triangles of meshes per frame, at most, without shadows and grass. Where plants stand close
+    /// together, the levels of detail change earlier to stay below it, within about a second.
+    pub triangles: u64,
+    /// Show this level of detail everywhere: 0 for the finest, [`LEVELS`] for impostors.
+    pub level: Option<usize>,
+    /// Tint each level of detail in its own colour.
+    pub show_levels: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            wind: Breeze::default(),
+            detail: 1.0,
+            triangles: 1_000_000,
+            level: None,
+            show_levels: false,
+        }
+    }
+}
+
+/// What the last [`Plants::prepare`] chose to draw.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Stats {
+    /// Plants per level of detail. One in a transition counts for both levels.
+    pub plants: [u32; SHOWN],
+    /// Triangles per level of detail.
+    pub triangles: [u64; SHOWN],
+    /// Blades of grass.
+    pub blades: u64,
+    /// Triangles of the grass.
+    pub blade_triangles: u64,
+}
+
+/// A plant on the GPU. Mirrors the instance attributes in `shaders/plant.wgsl`.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Pod, Zeroable, PartialEq)]
+struct Instance {
+    /// Position of the foot.
+    pos: [f32; 3],
+    /// Scale.
+    scale: f32,
+    /// Turn around the vertical axis.
+    yaw: f32,
+    /// The share of the pixels to draw; negative for those that the other level leaves.
+    fade: f32,
+    /// A random number from 0 to 1.
+    random: f32,
+    /// The level of detail, for the debug view.
+    level: f32,
+}
+
+/// One grown plant, in all levels of detail.
+struct Variant {
+    /// The meshes from fine to coarse.
+    levels: [GpuMesh; LEVELS],
+    /// The pictures to show from afar, if it has any.
+    impostor: Option<wgpu::BindGroup>,
+    /// The box around it.
+    bounds: [Vec3; 2],
+}
+
+/// The plants that share their variants.
+struct Group {
+    /// Its textures and settings in [`Plants::looks`].
+    look: usize,
+    /// The plants to choose from.
+    variants: Vec<Variant>,
+    /// Where they stand, in patches that come and go.
+    patches: BTreeMap<[i32; 2], Cells>,
+    /// The distance at which the last vanish.
+    reach: f32,
+}
+
+/// All plants of a scene.
+///
+/// Each frame, call [`Self::prepare`], then `frame.cast_shadows(&mut ctx.gfx, |cast|
+/// plants.cast_shadows(cast))` before the game's own meshes, and `frame.custom(&mut ctx.gfx, |pass|
+/// plants.draw(pass))` after them. They use the toolkit's camera, lights and
+/// fog. `AppConfig::depth_format` must be set.
+pub struct Plants {
+    /// The look of all plants.
+    finish: Finish,
+    /// Settings that can change at any time.
+    pub settings: Settings,
+    /// Textures and settings per species.
+    looks: Looks,
+    /// Takes the pictures for impostors.
+    baker: Baker,
+    /// The plants by species.
+    groups: Vec<Group>,
+    /// The grass.
+    lawns: Lawns,
+    /// The ground that can hide plants.
+    hills: Vec<Hill>,
+    /// What it hides.
+    horizon: Horizon,
+    /// How early meshes get coarser now, to stay within [`Settings::triangles`].
+    ease: f32,
+    /// What the camera sees.
+    view: Option<View>,
+    /// The plants that it shows.
+    batch: Batch,
+    /// The plants in each shadow map. Buffers are written before any pass runs, so every map needs
+    /// its own.
+    shadows: Vec<Batch>,
+    /// Number of shadow maps drawn this frame.
+    maps: usize,
+    /// The pipelines for the targets seen so far.
+    pipelines: Pipelines,
+    /// What this frame draws.
+    stats: Stats,
+}
+
+impl Plants {
+    /// An empty scene.
+    #[must_use]
+    pub fn new(gfx: &Graphics, finish: Finish) -> Self {
+        let looks = Looks::new(gfx.device());
+        let lawns = Lawns::new(gfx.device());
+        let baker = Baker::new(gfx.device(), looks.layout());
+        let layouts = Layouts {
+            plants: looks.layout(),
+            grass: lawns.layout(),
+            impostors: baker.layout(),
+        };
+
+        Self {
+            finish,
+            settings: Settings::default(),
+            groups: Vec::new(),
+            hills: Vec::new(),
+            horizon: Horizon::default(),
+            ease: 1.0,
+            view: None,
+            batch: Batch::new(gfx.device()),
+            shadows: Vec::new(),
+            maps: 0,
+            pipelines: Pipelines::new(gfx, &layouts),
+            baker,
+            lawns,
+            looks,
+            stats: Stats::default(),
+        }
+    }
+
+    /// Remove all plants. Textures stay for a species that comes back.
+    pub fn clear(&mut self) {
+        self.groups.clear();
+        self.batch.clear();
+        self.set_hills(Vec::new());
+        self.lawns.clear();
+        self.looks.trim();
+    }
+
+    /// The look of all plants.
+    #[must_use]
+    pub const fn finish(&self) -> Finish {
+        self.finish
+    }
+
+    /// Change the look. This removes all plants, as their meshes are different ones.
+    pub fn set_finish(&mut self, finish: Finish) {
+        self.clear();
+        self.finish = finish;
+    }
+
+    /// Grow a plant of `species` for each of `variants`, to be placed with [`Self::place`]. A
+    /// handful is enough for a forest.
+    pub fn add_species(
+        &mut self,
+        gfx: &Graphics,
+        species: &Species,
+        variants: &[Seed],
+    ) -> SpeciesId {
+        let grown = variants
+            .iter()
+            .map(|&seed| PlantMesh::levels(species, seed, None, self.finish));
+
+        self.add_group(gfx, species, &grown.collect::<Vec<_>>())
+    }
+
+    /// Grow a climber or moss on `host` and place it there.
+    pub fn add_hosted(
+        &mut self,
+        gfx: &Graphics,
+        species: &Species,
+        seed: Seed,
+        host: &Host<'_>,
+    ) -> SpeciesId {
+        let levels = PlantMesh::levels(species, seed, Some(host), self.finish);
+        let id = self.add_group(gfx, species, &[levels]);
+        self.place(
+            id,
+            &[Placement {
+                pos: Vec3::ZERO,
+                yaw: 0.0,
+                scale: 1.0,
+                seed: seed.0,
+            }],
+        );
+
+        id
+    }
+
+    /// Add a group of grown plants, without placing any.
+    fn add_group(
+        &mut self,
+        gfx: &Graphics,
+        species: &Species,
+        grown: &[[PlantMesh; LEVELS]],
+    ) -> SpeciesId {
+        let look = self.looks.add(gfx, species, self.finish);
+        let has_impostor = matches!(species.habit, Habit::Branching(_) | Habit::Flower(_));
+        let variants = grown
+            .iter()
+            .map(|meshes| {
+                let levels = meshes
+                    .each_ref()
+                    .map(|mesh| GpuMesh::new(gfx.device(), mesh));
+                // Pictures this small do not need the finest level.
+                let plant = (&meshes[1], &levels[1]);
+                let (bind_group, globals) = (self.looks.bind_group(look), self.looks.globals());
+                let bake = || {
+                    self.baker
+                        .bake(gfx, plant, bind_group, globals, self.finish)
+                };
+                Variant {
+                    impostor: has_impostor.then(bake),
+                    levels,
+                    bounds: meshes[0].bounds,
+                }
+            })
+            .collect();
+        self.groups.push(Group {
+            look,
+            variants,
+            patches: BTreeMap::new(),
+            reach: f32::INFINITY,
+        });
+
+        SpeciesId(self.groups.len() - 1)
+    }
+
+    /// Let the plants of a species stand at `placements`, instead of where they stood before. An
+    /// id from before [`Self::clear`] does nothing.
+    pub fn place(&mut self, id: SpeciesId, placements: &[Placement]) {
+        if let Some(group) = self.groups.get_mut(id.0) {
+            group.patches.clear();
+            self.place_patch(id, [0, 0], placements);
+        }
+    }
+
+    /// Let plants of a species stand at `placements`, instead of those that were placed with the
+    /// same `patch`. With no placements, the patch is gone. This way a game can add and remove parts
+    /// of a large world; `patch` is any pair of numbers. [`Self::place`] replaces all patches.
+    pub fn place_patch(&mut self, id: SpeciesId, patch: [i32; 2], placements: &[Placement]) {
+        let Some(group) = self.groups.get_mut(id.0).filter(|g| !g.variants.is_empty()) else {
+            return;
+        };
+        let bounds: Vec<_> = group.variants.iter().map(|v| v.bounds).collect();
+        let cells = Cells::new(placements, &bounds);
+        if cells.bounds().is_some() {
+            group.patches.insert(patch, cells);
+        } else {
+            group.patches.remove(&patch);
+        }
+    }
+
+    /// Show the plants of a species up to a distance of `metres`, with a soft edge. Without it, they
+    /// are there until they are 4 pixels high.
+    pub fn set_reach(&mut self, id: SpeciesId, metres: f32) {
+        if let Some(group) = self.groups.get_mut(id.0) {
+            group.reach = metres;
+        }
+    }
+
+    /// The ground that can hide plants from the camera, from now on. Not only hills: any piece of
+    /// ground with the lowest height in it. What is hidden still casts shadows.
+    pub fn set_hills(&mut self, hills: Vec<Hill>) {
+        self.hills = hills;
+        self.horizon.clear();
+    }
+
+    /// The largest extent of a species in metres, before it is scaled.
+    fn largest(&self, id: SpeciesId) -> f32 {
+        let sizes = self.groups[id.0]
+            .variants
+            .iter()
+            .map(|v| (v.bounds[1] - v.bounds[0]).max_element());
+
+        sizes.fold(0.0, f32::max)
+    }
+
+    /// A lawn to sow in patches, if `species` is a grass.
+    fn add_lawn(&mut self, gfx: &Graphics, species: &Species, seed: Seed) -> Option<LawnId> {
+        self.lawns.add(
+            gfx,
+            self.looks.globals(),
+            (species, self.finish),
+            seed,
+            f32::INFINITY,
+        )
+    }
+
+    /// The edge of a patch of a lawn, and the distance at which its grass vanishes.
+    fn lawn_extent(&self, id: LawnId) -> [f32; 2] {
+        self.lawns.extent(id)
+    }
+
+    /// Sow a patch of a lawn, where `grows` says so, at the given height.
+    fn sow_patch(
+        &mut self,
+        id: LawnId,
+        patch: [i32; 2],
+        height: &dyn Fn(f32, f32) -> f32,
+        grows: &dyn Fn(f32, f32) -> bool,
+    ) {
+        self.lawns.sow_patch(id, patch, height, grows);
+    }
+
+    /// Remove a patch of a lawn.
+    fn remove_grass(&mut self, id: LawnId, patch: [i32; 2]) {
+        self.lawns.remove(id, patch);
+    }
+
+    /// Sow grass of `species` on `field`. Does nothing for other plants.
+    pub fn sow(&mut self, gfx: &Graphics, species: &Species, seed: Seed, field: &Field<'_>) {
+        let globals = self.looks.globals();
+        self.lawns
+            .sow(gfx, globals, (species, self.finish), seed, field);
+    }
+
+    /// The box around all plants of a species, as they are placed.
+    #[must_use]
+    pub fn bounds(&self, id: SpeciesId) -> [Vec3; 2] {
+        self.groups
+            .get(id.0)
+            .and_then(|group| {
+                let all = group.patches.values().filter_map(Cells::bounds);
+                all.reduce(|a, b| [a[0].min(b[0]), a[1].max(b[1])])
+            })
+            .unwrap_or([Vec3::ZERO; 2])
+    }
+
+    /// Choose what to draw from the toolkit's camera, and send it to the GPU. Call it once per
+    /// frame, before drawing.
+    pub fn prepare(&mut self, gfx: &Graphics) {
+        let drawn = self.stats.triangles.iter().sum();
+        self.ease = cull::next_ease(self.ease, drawn, self.settings.triangles);
+        let view = View::new(gfx, self.ease);
+        self.horizon.look(Vec3::from(gfx.camera3d.eye), &self.hills);
+        let horizon = Some(&self.horizon);
+        let gpu = (gfx.device(), gfx.queue());
+        let (groups, settings) = (&self.groups, &self.settings);
+        self.stats = self
+            .batch
+            .choose(gpu, groups, (&view, horizon), settings, Blend::Dither);
+        self.view = Some(view);
+        self.maps = 0;
+        [self.stats.blades, self.stats.blade_triangles] =
+            self.lawns
+                .prepare(gfx, (&view, &self.horizon), self.settings.detail);
+    }
+
+    /// Number of triangles of the first plant of a species in each level of detail. 0 for the
+    /// impostor if it has none.
+    #[must_use]
+    pub fn triangles(&self, id: SpeciesId) -> [u32; SHOWN] {
+        let variant = self
+            .groups
+            .get(id.0)
+            .and_then(|group| group.variants.first());
+
+        variant.map_or([0; SHOWN], Variant::triangles)
+    }
+
+    /// What the last [`Self::prepare`] chose.
+    #[must_use]
+    pub const fn stats(&self) -> Stats {
+        self.stats
+    }
+
+    /// Draw what [`Self::prepare`] chose.
+    pub fn draw(&mut self, pass: &mut CustomPass<'_>) {
+        if pass.depth_view.is_none() || pass.is_indexed() {
+            // Without depth, leaves would show in the order of their triangles.
+            return;
+        }
+
+        self.looks
+            .update(pass.queue, &self.settings, pass.multisample().count);
+        let pipelines = self.pipelines.get(pass);
+        let (camera, scene) = (
+            pass.camera3d_bind_group().clone(),
+            pass.scene_bind_group().clone(),
+        );
+        let mut target = pipeline::begin(pass);
+        target.set_bind_group(0, &camera, &[]);
+        target.set_bind_group(1, &scene, &[]);
+        let pair = [&pipelines.plants, &pipelines.impostors];
+        self.batch
+            .draw(&mut target, &self.groups, &self.looks, pair);
+        // Near trunks and leaves hide much of the grass.
+        if !self.lawns.is_empty() {
+            target.set_pipeline(&pipelines.grass);
+            self.lawns.draw(&mut target);
+        }
+    }
+
+    /// Draw the shadows of the plants into a shadow map, with the levels of detail that the camera
+    /// of the last [`Self::prepare`] asks for. Grass and moss cast none.
+    pub fn cast_shadows(&mut self, cast: &mut ShadowCast<'_>) {
+        let Some(view) = &self.view else {
+            return;
+        };
+        let gpu = (cast.device, cast.queue);
+        if self.maps == self.shadows.len() {
+            self.shadows.push(Batch::new(cast.device));
+        }
+        let batch = &mut self.shadows[self.maps];
+        self.maps += 1;
+        let view = view.for_shadows(&cast.view_proj);
+        batch.choose(
+            gpu,
+            &self.groups,
+            (&view, None),
+            &self.settings,
+            Blend::Shadow,
+        );
+
+        let pipelines = self.pipelines.shadows();
+        let mut pass = cast.begin_render_pass("fauna.shadows");
+        batch.draw(&mut pass, &self.groups, &self.looks, pipelines);
+    }
+}
+
+impl Variant {
+    /// Number of triangles of each level of detail.
+    fn triangles(&self) -> [u32; SHOWN] {
+        let [a, b, c] = self.levels.each_ref().map(GpuMesh::triangles);
+
+        [a, b, c, if self.impostor.is_some() { 2 } else { 0 }]
+    }
+}
+
+/// `n` plants of random turn and size in a ring around the origin, from `inner` to `outer`
+/// metres, none closer to another than chance wants. For demos and tests.
+#[must_use]
+pub fn scatter(n: u32, [inner, outer]: [f32; 2], seed: Seed) -> Vec<Placement> {
+    let key = Key::new(seed);
+
+    (0..n)
+        .map(|i| {
+            let key = key.child(i);
+            let t = key.unit(Purpose::Place);
+            let radius = (inner * inner + (outer * outer - inner * inner) * t).sqrt();
+            let (s, c) = crate::math::sin_cos(key.unit(Purpose::Azimuth) * crate::math::TAU);
+            Placement {
+                pos: Vec3::new(c * radius, 0.0, s * radius),
+                yaw: key.unit(Purpose::Roll) * crate::math::TAU,
+                scale: key.vary(Purpose::Length, 1.0, 0.25),
+                seed: key.bits(),
+            }
+        })
+        .collect()
+}
+
+/// The index of the variant that a placement uses.
+fn variant_of(placement: &Placement, variants: usize) -> usize {
+    index(placement.seed % count(variants.max(1)))
+}

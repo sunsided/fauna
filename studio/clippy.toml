@@ -1,0 +1,3 @@
+# The limits of the library, without its ban on platform-dependent maths: nothing here grows plants.
+too-many-lines-threshold = 60
+cognitive-complexity-threshold = 15

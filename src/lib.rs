@@ -1,0 +1,38 @@
+//! Seeded plants for [game-toolkit](https://github.com/sunsided/game-toolkit).
+//!
+//! A [`Species`] and a [`Seed`] give a [`Skeleton`], and that gives meshes and textures in any
+//! quality. The same numbers always give the same plant.
+//!
+//! ```
+//! use fauna::{Finish, PlantMesh, Seed, species};
+//!
+//! let oak = species::oak();
+//! let levels = PlantMesh::levels(&oak, Seed(42), None, Finish::Natural);
+//! assert!(levels[0].triangles() > levels[2].triangles());
+//! ```
+
+pub mod biome;
+pub mod grow;
+mod leaf;
+pub mod math;
+pub mod mesh;
+#[cfg(feature = "toolkit")]
+pub mod render;
+pub mod seed;
+pub mod skeleton;
+pub mod species;
+pub mod surface;
+pub mod texture;
+
+pub use biome::{Biome, Stand};
+pub use grow::grow;
+pub use mesh::{Detail, Finish, LEVELS, PlantMesh, Vertex};
+#[cfg(feature = "toolkit")]
+pub use render::{
+    Breeze, Field, Hill, Landscape, Placement, Plants, Settings, SpeciesId, Spot, Stats,
+};
+pub use seed::{GENERATION_VERSION, Seed};
+pub use skeleton::{Organ, OrganKind, Skeleton, Stem, StemPoint};
+pub use species::Species;
+pub use surface::{Hit, Host, Surface};
+pub use texture::Textures;

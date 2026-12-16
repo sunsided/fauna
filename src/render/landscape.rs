@@ -1,0 +1,447 @@
+//! Endless landscapes: biomes whose plants appear around the camera as it moves.
+
+use std::collections::{BTreeMap, VecDeque};
+
+use game_toolkit::prelude::Graphics;
+use glam::{Vec2, Vec3};
+
+use super::grass::LawnId;
+use super::{Hill, Placement, Plants, SpeciesId};
+use crate::biome::{Biome, Stand};
+use crate::math::{self, float, round};
+use crate::seed::{Key, Purpose, Seed};
+
+/// Edge of the squares of ground that can hide plants, in metres.
+const HILL: f32 = 48.0;
+/// Heights per edge of such a square.
+const HILL_STEPS: u32 = 4;
+/// Distance up to which plants are shown, relative to their size.
+const REACH: f32 = 130.0;
+/// Squares of plants from the camera to the edge of what is shown.
+const SQUARES: f32 = 7.0;
+/// Metres by which the border between two biomes is frayed.
+const FRAY: f32 = 9.0;
+/// Number of variants that are grown of each species.
+const VARIANTS: u32 = 4;
+
+/// The ground at a place, from the game.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Spot {
+    /// Its height in metres.
+    pub height: f32,
+    /// The number of its biome in the list for [`Landscape::new`], or `None` where nothing grows,
+    /// such as on water, rock or a road.
+    pub biome: Option<usize>,
+}
+
+/// What a [`Layer`] puts on the ground.
+#[derive(Clone, Copy, Debug)]
+enum Cover {
+    /// Plants of a biome.
+    Stand {
+        /// The species.
+        id: SpeciesId,
+        /// Metres between the places where a plant can stand.
+        spacing: f32,
+        /// See [`Stand::clumping`].
+        clumping: f32,
+        /// See [`Stand::scale`].
+        scale: [f32; 2],
+    },
+    /// Grass of a biome.
+    Lawn(LawnId),
+    /// Nothing: only heights, for what hides behind hills.
+    Hills,
+}
+
+/// One kind of cover, in squares around the camera.
+struct Layer {
+    /// What it is.
+    cover: Cover,
+    /// The biome that it belongs to.
+    biome: usize,
+    /// Edge of its squares in metres.
+    size: f32,
+    /// The distance up to which it is there.
+    reach: f32,
+    /// Its random numbers.
+    key: Key,
+    /// The square with the camera.
+    middle: Option<[i32; 2]>,
+    /// The squares that are there. Those without plants count too.
+    filled: BTreeMap<[i32; 2], Option<Hill>>,
+    /// The squares that are still missing, nearest first.
+    missing: VecDeque<[i32; 2]>,
+}
+
+/// An endless landscape. The game gives the ground, as a function from x and z to a [`Spot`]; the
+/// landscape decides what grows there and keeps [`Plants`] filled around the camera.
+///
+/// The same seed gives the same plants at each place, whatever way the camera took there.
+pub struct Landscape {
+    /// What covers the ground.
+    layers: Vec<Layer>,
+    /// How many places [`Self::update`] looks at in a frame, at most.
+    pub budget: u32,
+}
+
+impl Landscape {
+    /// Grow the species of `biomes` and add them to `plants`, for a view up to `reach` metres.
+    /// Grows all variants and paints their textures, so do it while loading.
+    pub fn new(
+        gfx: &Graphics,
+        plants: &mut Plants,
+        biomes: &[Biome],
+        seed: Seed,
+        reach: f32,
+    ) -> Self {
+        let root = Key::new(seed);
+        let mut layers = vec![Layer::new((Cover::Hills, 0), HILL, reach, root)];
+        for (biome, numbers) in biomes.iter().zip(0_u32..) {
+            let key = root.child(numbers + 1);
+            let number = math::index(numbers);
+            for (stand, i) in biome.stands.iter().zip(0_u32..) {
+                let key = key.child(i);
+                layers.extend(Layer::stand(gfx, plants, (stand, number), reach, key));
+            }
+            let lawn = biome
+                .grass
+                .as_ref()
+                .and_then(|grass| plants.add_lawn(gfx, grass, seed));
+            if let Some(id) = lawn {
+                let [size, far] = plants.lawn_extent(id);
+                layers.push(Layer::new(
+                    (Cover::Lawn(id), number),
+                    size,
+                    far.min(reach),
+                    key,
+                ));
+            }
+        }
+
+        Self {
+            layers,
+            budget: 2500,
+        }
+    }
+
+    /// Add and remove plants for a camera at `eye`, the nearest first. Call it once per frame, before
+    /// [`Plants::prepare`]. Returns whether everything up to the reach is there.
+    pub fn update(
+        &mut self,
+        plants: &mut Plants,
+        eye: Vec3,
+        ground: &dyn Fn(f32, f32) -> Spot,
+    ) -> bool {
+        let eye = Vec2::new(eye.x, eye.z);
+        if !eye.is_finite() {
+            return false;
+        }
+
+        let mut left = self.budget;
+        let mut is_done = true;
+        let mut hills_changed = false;
+        for layer in &mut self.layers {
+            let moved = layer.follow(plants, eye);
+            let before = left;
+            while left > 0
+                && let Some(square) = layer.missing.pop_front()
+            {
+                left = left.saturating_sub(layer.cost());
+                layer.fill(plants, square, ground);
+            }
+            is_done &= layer.missing.is_empty();
+            hills_changed |= matches!(layer.cover, Cover::Hills) && (moved || left != before);
+        }
+        if hills_changed {
+            plants.set_hills(self.layers[0].filled.values().copied().flatten().collect());
+        }
+
+        is_done
+    }
+}
+
+impl Layer {
+    /// A layer without squares, of a cover that belongs to a biome.
+    const fn new((cover, biome): (Cover, usize), size: f32, reach: f32, key: Key) -> Self {
+        Self {
+            cover,
+            biome,
+            size,
+            reach,
+            key,
+            middle: None,
+            filled: BTreeMap::new(),
+            missing: VecDeque::new(),
+        }
+    }
+
+    /// The layer for a stand, unless nothing would grow.
+    fn stand(
+        gfx: &Graphics,
+        plants: &mut Plants,
+        (stand, biome): (&Stand, usize),
+        reach: f32,
+        key: Key,
+    ) -> Option<Self> {
+        if !(stand.density > 0.0 && stand.density.is_finite()) {
+            return None;
+        }
+        let variants: Vec<_> = (0..VARIANTS).map(|i| Seed(key.child(i).bits())).collect();
+        let id = plants.add_species(gfx, &stand.species, &variants);
+        let reach = reach.min(plants.largest(id) * REACH);
+        plants.set_reach(id, reach);
+        let size = reach / SQUARES;
+        // No closer than 10 cm, and at least one place per square.
+        let spacing = (100.0 / stand.density.sqrt()).clamp(0.1, size);
+        let [low, high] = stand.scale.map(|s| s.clamp(0.01, 100.0));
+        let cover = Cover::Stand {
+            id,
+            spacing: size / float(round(size / spacing, 4096).max(1)),
+            clumping: stand.clumping.clamp(0.0, 1.0),
+            scale: [low.min(high), low.max(high)],
+        };
+
+        Some(Self::new((cover, biome), size, reach, key))
+    }
+
+    /// Number of places to look at in a square.
+    fn cost(&self) -> u32 {
+        match self.cover {
+            Cover::Stand { spacing, .. } => {
+                let edge = round(self.size / spacing, 4096);
+                edge * edge
+            }
+            Cover::Lawn(_) => 81,
+            Cover::Hills => (HILL_STEPS + 1) * (HILL_STEPS + 1),
+        }
+    }
+
+    /// The distance between `eye` and a square.
+    fn distance(&self, eye: Vec2, square: [i32; 2]) -> f32 {
+        let low = corner(square) * self.size;
+
+        eye.distance(eye.clamp(low, low + self.size))
+    }
+
+    /// Remove squares that are too far away, and list those that are missing. Returns whether the
+    /// camera is in another square than before.
+    fn follow(&mut self, plants: &mut Plants, eye: Vec2) -> bool {
+        let at = (eye / self.size).floor();
+        let middle = [whole(at.x), whole(at.y)];
+        if self.middle == Some(middle) {
+            return false;
+        }
+        self.middle = Some(middle);
+
+        // A little more than the reach, so that going back and forth does not repeat the work.
+        let gone = self
+            .filled
+            .keys()
+            .copied()
+            .filter(|&s| self.distance(eye, s) > self.reach + self.size * 2.0);
+        for square in gone.collect::<Vec<_>>() {
+            self.filled.remove(&square);
+            match self.cover {
+                Cover::Stand { id, .. } => plants.place_patch(id, square, &[]),
+                Cover::Lawn(id) => plants.remove_grass(id, square),
+                Cover::Hills => {}
+            }
+        }
+
+        let n = whole((self.reach / self.size).ceil()) + 1;
+        let around = (-n..=n).flat_map(|z| {
+            (-n..=n).map(move |x| [middle[0].saturating_add(x), middle[1].saturating_add(z)])
+        });
+        // The camera can be anywhere in its square.
+        let near = self.reach + self.size * 1.5;
+        let mut missing: Vec<_> = around
+            .filter(|s| !self.filled.contains_key(s))
+            .map(|s| (self.distance(eye, s), s))
+            .filter(|&(distance, _)| distance < near)
+            .collect();
+        missing.sort_by(|a, b| a.0.total_cmp(&b.0));
+        self.missing = missing.into_iter().map(|(_, s)| s).collect();
+
+        true
+    }
+
+    /// Cover a square.
+    fn fill(&mut self, plants: &mut Plants, square: [i32; 2], ground: &dyn Fn(f32, f32) -> Spot) {
+        let low = corner(square) * self.size;
+        let key = self.key.child(bits(square[0])).child(bits(square[1]));
+        let hill = match self.cover {
+            Cover::Stand {
+                id,
+                spacing,
+                clumping,
+                scale,
+            } => {
+                let stand = Scatter {
+                    low,
+                    spacing,
+                    clumping,
+                    scale,
+                    biome: self.biome,
+                    clumps: self.key,
+                };
+                plants.place_patch(
+                    id,
+                    square,
+                    &stand.placements(round(self.size / spacing, 4096), key, ground),
+                );
+                None
+            }
+            Cover::Lawn(id) => {
+                let grows = |x: f32, z: f32| grows(Vec2::new(x, z), self.biome, self.key, ground);
+                plants.sow_patch(id, square, &|x, z| ground(x, z).height, &grows);
+                None
+            }
+            Cover::Hills => Some(hill(low, ground)),
+        };
+        self.filled.insert(square, hill);
+    }
+}
+
+/// How to spread the plants of a stand in a square.
+struct Scatter {
+    /// The lowest corner of the square.
+    low: Vec2,
+    /// Metres between the places where a plant can stand.
+    spacing: f32,
+    /// See [`Stand::clumping`].
+    clumping: f32,
+    /// See [`Stand::scale`].
+    scale: [f32; 2],
+    /// The biome.
+    biome: usize,
+    /// Where the clumps are, the same for all squares.
+    clumps: Key,
+}
+
+impl Scatter {
+    /// The plants at `n` by `n` places.
+    fn placements(&self, n: u32, key: Key, ground: &dyn Fn(f32, f32) -> Spot) -> Vec<Placement> {
+        let places = (0..n).flat_map(|z| (0..n).map(move |x| (x, z)));
+
+        places
+            .filter_map(|(x, z)| self.placement([x, z], key.child(z * n + x), ground))
+            .collect()
+    }
+
+    /// The plant at one place, if any grows there.
+    ///
+    /// shortcut: stands do not know of each other, so a bush can stand in a tree; give trunks a
+    /// shared grid when that shows.
+    fn placement(
+        &self,
+        [x, z]: [u32; 2],
+        key: Key,
+        ground: &dyn Fn(f32, f32) -> Spot,
+    ) -> Option<Placement> {
+        let jitter = Vec2::new(key.unit(Purpose::BendX), key.unit(Purpose::BendZ));
+        let at = self.low + (Vec2::new(float(x), float(z)) + jitter) * self.spacing;
+        // Clumps are some plants wide.
+        let wave = self
+            .clumps
+            .noise(Vec3::new(at.x, 0.5, at.y) / (self.spacing * 5.0 + 3.0));
+        let share = math::lerp(1.0, math::smoothstep(0.45, 0.7, wave), self.clumping);
+        if key.unit(Purpose::Chance) >= share || !grows(at, self.biome, key, ground) {
+            return None;
+        }
+
+        Some(Placement {
+            pos: Vec3::new(at.x, ground(at.x, at.y).height, at.y),
+            yaw: key.unit(Purpose::Roll) * math::TAU,
+            scale: math::lerp(self.scale[0], self.scale[1], key.unit(Purpose::Length)),
+            seed: key.bits(),
+        })
+    }
+}
+
+/// Whether the ground at a place belongs to a biome, with a frayed border.
+fn grows(at: Vec2, biome: usize, key: Key, ground: &dyn Fn(f32, f32) -> Spot) -> bool {
+    // Water and roads have sharp edges.
+    if ground(at.x, at.y).biome.is_none() {
+        return false;
+    }
+    let key = key.child(at.x.to_bits()).child(at.y.to_bits());
+    let moved = at + Vec2::new(key.signed(Purpose::Angle), key.signed(Purpose::Azimuth)) * FRAY;
+
+    ground(moved.x, moved.y).biome == Some(biome)
+}
+
+/// The square of ground at `low`.
+fn hill(low: Vec2, ground: &dyn Fn(f32, f32) -> Spot) -> Hill {
+    let steps = 0..=HILL_STEPS;
+    let at = steps
+        .clone()
+        .flat_map(|z| steps.clone().map(move |x| Vec2::new(float(x), float(z))));
+    let heights = at.map(|t| {
+        let p = low + t * (HILL / float(HILL_STEPS));
+        ground(p.x, p.y).height
+    });
+
+    Hill {
+        low: low.to_array(),
+        high: (low + HILL).to_array(),
+        height: heights.fold(f32::MAX, f32::min),
+    }
+}
+
+/// The lowest corner of a square with the edge 1.
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "squares further away than 16 million are not exact anyway"
+)]
+pub(super) const fn corner(square: [i32; 2]) -> Vec2 {
+    Vec2::new(square[0] as f32, square[1] as f32)
+}
+
+/// A whole number in the range of `i32`.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "floats saturate, and half the range is enough"
+)]
+const fn whole(x: f32) -> i32 {
+    x as i32
+}
+
+/// The bits of `i`, for hashing.
+const fn bits(i: i32) -> u32 {
+    i.cast_unsigned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Two biomes that meet at x = 0, and water beyond z = 50.
+    fn halves(x: f32, z: f32) -> Spot {
+        Spot {
+            height: x * 0.1,
+            biome: (z < 50.0).then_some(usize::from(x > 0.0)),
+        }
+    }
+
+    #[test]
+    fn plants_stay_in_their_biome_on_the_ground() {
+        let key = Key::new(Seed(1));
+        let stand = Scatter {
+            low: Vec2::splat(-100.0),
+            spacing: 2.0,
+            clumping: 0.5,
+            scale: [0.5, 1.5],
+            biome: 1,
+            clumps: key,
+        };
+        let plants = stand.placements(100, key, &halves);
+        assert!(plants.len() > 1000, "{}", plants.len());
+        for plant in &plants {
+            assert!(plant.pos.x > -FRAY && plant.pos.z < 50.0, "{plant:?}");
+            assert!((plant.pos.y - plant.pos.x * 0.1).abs() < 1e-4);
+            assert!((0.5..=1.5).contains(&plant.scale));
+        }
+        assert_eq!(plants, stand.placements(100, key, &halves));
+    }
+}

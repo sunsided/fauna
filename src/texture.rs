@@ -1,0 +1,166 @@
+//! Textures of leaves, petals and bark, painted from the [`Species`].
+
+mod bark;
+mod canvas;
+mod foliage;
+
+use crate::math::{self, float, index};
+use crate::mesh::Finish;
+use crate::seed::{Key, Seed};
+use crate::species::{Habit, Species};
+use canvas::Canvas;
+
+/// The layer with the bark.
+pub const BARK: u8 = 0;
+/// The first of the four layers with leaves.
+pub const LEAF: u8 = 1;
+/// The layer with a petal.
+pub const PETAL: u8 = 5;
+/// The layer with the middle of a flower.
+pub const DISC: u8 = 6;
+
+/// How much larger than the result a texture for [`Finish::Pixel`] is painted.
+const PIXEL_SCALE: u32 = 4;
+
+/// The textures of a species: two texture arrays with the same layers and all mip levels.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Textures {
+    /// Width and height of the largest mip level.
+    pub size: u32,
+    /// Number of layers: never 1 and never a multiple of 6, because wgpu takes such arrays for
+    /// something else on WebGL2.
+    pub layers: u32,
+    /// For each mip level, all layers as sRGB colour with linear alpha, 4 bytes per texel.
+    pub color: Vec<Vec<u8>>,
+    /// For each mip level, all layers as the normal's x and y, the height, and how much light
+    /// shines through.
+    pub normal: Vec<Vec<u8>>,
+}
+
+impl Textures {
+    /// Paint the textures of `species`.
+    #[must_use]
+    pub fn paint(species: &Species, finish: Finish) -> Self {
+        let size = texture_size(species, finish);
+        let layers = canvases(
+            species,
+            size * if finish == Finish::Pixel {
+                PIXEL_SCALE
+            } else {
+                1
+            },
+        );
+        let layers: Vec<_> = match finish {
+            Finish::Natural => layers,
+            Finish::Pixel => layers
+                .iter()
+                .map(|layer| layer.pixelate(PIXEL_SCALE))
+                .collect(),
+        };
+
+        let chains: Vec<_> = layers.iter().map(Canvas::mip_chain).collect();
+        let levels = size.ilog2() + 1;
+        let collect = |part: fn(&Canvas) -> Vec<u8>| {
+            (0..index(levels))
+                .map(|level| {
+                    chains
+                        .iter()
+                        .flat_map(|chain| part(&chain[level]))
+                        .collect()
+                })
+                .collect()
+        };
+
+        Self {
+            size,
+            layers: math::count(chains.len()),
+            color: collect(Canvas::color_bytes),
+            normal: collect(Canvas::normal_bytes),
+        }
+    }
+}
+
+/// Width and height of the textures.
+const fn texture_size(species: &Species, finish: Finish) -> u32 {
+    match (finish, &species.habit) {
+        (Finish::Natural, Habit::Moss(_)) => 256,
+        (Finish::Natural, _) => 512,
+        (Finish::Pixel, _) if species.leaf.sprig > 1 => 64,
+        (Finish::Pixel, _) => 32,
+    }
+}
+
+/// The layers of `species`, `size` texels wide.
+fn canvases(species: &Species, size: u32) -> Vec<Canvas> {
+    let key = Key::new(Seed(0xfa0a));
+    let mut layers = vec![bark::paint(&species.bark, key, size)];
+    match &species.habit {
+        Habit::Moss(_) | Habit::Grass(_) => {
+            // The strands, once more to get a second layer.
+            layers[0] = bark::moss(&species.palette, key, size);
+            layers.push(layers[0].clone());
+        }
+        habit => {
+            for variant in 0..4 {
+                layers.push(foliage::leaf(
+                    species,
+                    variant,
+                    key.child(u32::from(variant)),
+                    size,
+                ));
+            }
+            if matches!(habit, Habit::Flower(_)) {
+                layers.push(foliage::petal(species, size));
+                layers.push(foliage::disc(&species.palette, size));
+            }
+        }
+    }
+
+    layers
+}
+
+/// The middle of texel `i` of `n`, from 0 to 1.
+fn middle(i: u32, n: u32) -> f32 {
+    (float(i) + 0.5) / float(n)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::species;
+
+    #[test]
+    fn arrays_have_a_shape_webgl_understands() {
+        for species in Species::presets() {
+            let textures = Textures::paint(&species, Finish::Pixel);
+            assert!(textures.layers > 1 && !textures.layers.is_multiple_of(6));
+            assert_eq!(textures.color.len(), index(textures.size.ilog2() + 1));
+            for (level, bytes) in (0..).zip(&textures.color) {
+                let edge = index(textures.size >> level);
+                assert_eq!(bytes.len(), edge * edge * 4 * index(textures.layers));
+                assert_eq!(bytes.len(), textures.normal[index(level)].len());
+            }
+        }
+    }
+
+    #[test]
+    fn mips_keep_the_coverage() {
+        let textures = Textures::paint(&species::oak(), Finish::Natural);
+        let coverage = |level: usize| {
+            let edge = index(textures.size) >> level;
+            let texels = edge * edge;
+            let layer = &textures.color[level][texels * 4..texels * 8];
+            let solid = layer
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .filter(|t| t[3] >= 128)
+                .count();
+            float(math::count(solid)) / float(math::count(texels))
+        };
+        let full = coverage(0);
+        for level in 1..5 {
+            assert!((coverage(level) - full).abs() < 0.04, "level {level}");
+        }
+    }
+}

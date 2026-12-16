@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content="Grow trees, flowers, climbers, moss and whole landscapes from a seed." />
+    <title>Fauna Studio</title>
+    <link data-trunk rel="rust" data-bin="fauna-studio" />
+    <style>
+      html, body { margin: 0; height: 100%; overflow: hidden; background: #c1ccc5; }
+      canvas { display: block; width: 100vw; height: 100vh; outline: none; touch-action: none; }
+      #status {
+        position: fixed; inset: 0; display: grid; place-content: center;
+        color: #26332a; font: italic 22px/1.5 Georgia, serif; pointer-events: none;
+      }
+    </style>
+  </head>
+  <body>
+    <canvas id="game" tabindex="0"></canvas>
+    <p id="status" role="status">Sowing seeds …</p>
+    <script>
+      addEventListener("TrunkApplicationStarted", () => document.getElementById("status").remove());
+    </script>
+  </body>
+</html>

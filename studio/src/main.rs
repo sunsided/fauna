@@ -1,0 +1,43 @@
+//! The studio: grow plants, change their species, and look at them in scenes.
+
+mod app;
+mod args;
+mod meter;
+mod orbit;
+mod panel;
+mod stage;
+mod theme;
+
+use game_toolkit::prelude::{AppConfig, Result, run, wgpu};
+
+/// The name of the program.
+const TITLE: &str = "Fauna Studio";
+
+fn main() -> Result<()> {
+    // In the browser, game-toolkit logs to the console.
+    #[cfg(not(target_arch = "wasm32"))]
+    env_logger::init_from_env(
+        env_logger::Env::default().default_filter_or("error,fauna_studio=info"),
+    );
+
+    // Measuring needs the GPU's clock, and no waiting for the screen.
+    let is_measuring = std::env::args().any(|arg| arg == "--measure");
+    run::<app::App>(AppConfig {
+        vsync: !is_measuring,
+        preferred_features: if is_measuring {
+            meter::FEATURES
+        } else {
+            wgpu::Features::empty()
+        },
+        title: TITLE.into(),
+        width: 1600,
+        height: 1000,
+        msaa_samples: 4,
+        depth_format: Some(wgpu::TextureFormat::Depth32Float),
+        hdr: true,
+        canvas_id: Some("game".into()),
+        web_css_size: true,
+        power_preference: wgpu::PowerPreference::HighPerformance,
+        ..AppConfig::default()
+    })
+}

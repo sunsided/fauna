@@ -1,0 +1,123 @@
+//! The plants that one view shows, ready to draw: the camera's, or that of a light.
+
+use game_toolkit::prelude::wgpu;
+
+use super::cull::{Blend, Shown, View};
+use super::horizon::Horizon;
+use super::look::Looks;
+use super::mesh::GrowBuffer;
+use super::{Group, Instance, Settings, Stats};
+use crate::mesh::LEVELS;
+
+/// Instances of one mesh in the instance buffer.
+struct Draw {
+    /// The group in [`Plants::groups`](super::Plants).
+    group: usize,
+    /// The variant in the group.
+    variant: usize,
+    /// The level of detail.
+    level: usize,
+    /// The instances.
+    instances: std::ops::Range<u32>,
+}
+
+/// What one view shows.
+pub(super) struct Batch {
+    /// Scratch: what is visible.
+    shown: Shown,
+    /// The draws.
+    draws: Vec<Draw>,
+    /// The instances of all draws.
+    instances: GrowBuffer<Instance>,
+}
+
+impl Batch {
+    /// An empty batch.
+    pub fn new(device: &wgpu::Device) -> Self {
+        Self {
+            shown: Shown::default(),
+            draws: Vec::new(),
+            instances: GrowBuffer::new(device, "fauna.instances"),
+        }
+    }
+
+    /// Draw nothing.
+    pub fn clear(&mut self) {
+        self.draws.clear();
+    }
+
+    /// Choose from `groups` what `view` shows and the horizon does not hide, and send it to the GPU.
+    pub fn choose(
+        &mut self,
+        (device, queue): (&wgpu::Device, &wgpu::Queue),
+        groups: &[Group],
+        (view, horizon): (&View, Option<&Horizon>),
+        settings: &Settings,
+        blend: Blend,
+    ) -> Stats {
+        let mut stats = Stats::default();
+        self.shown.clear();
+        self.draws.clear();
+        for (number, group) in groups.iter().enumerate() {
+            let has_impostor = group.variants.iter().all(|v| v.impostor.is_some());
+            let kinds = (group.variants.len(), has_impostor);
+            let view = &view.up_to(group.reach);
+            // The nearest come first, as they hide the others.
+            let seen = group.patches.values().filter(|p| p.is_seen(view, horizon));
+            let mut seen: Vec<_> = seen.map(|p| (p.distance(view), p)).collect();
+            seen.sort_by(|a, b| a.0.total_cmp(&b.0));
+            for (_, cells) in seen {
+                self.shown
+                    .choose(cells, kinds, (view, horizon), settings, blend);
+            }
+            for (variant, level, instances) in self.shown.take_buckets() {
+                let triangles = group.variants[variant].triangles()[level];
+                let plants = instances.end - instances.start;
+                stats.plants[level] += plants;
+                stats.triangles[level] += u64::from(plants) * u64::from(triangles);
+                self.draws.push(Draw {
+                    group: number,
+                    variant,
+                    level,
+                    instances,
+                });
+            }
+        }
+        self.draws.sort_by_key(|draw| draw.level);
+        self.instances.write(device, queue, self.shown.instances());
+
+        stats
+    }
+
+    /// Draw it, meshes with the first of `pipelines` and impostors with the second.
+    pub fn draw(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        groups: &[Group],
+        looks: &Looks,
+        pipelines: [&wgpu::RenderPipeline; 2],
+    ) {
+        pass.set_pipeline(pipelines[0]);
+        pass.set_vertex_buffer(1, self.instances.buffer().slice(..));
+        let mut bound = None;
+        for draw in &self.draws {
+            let group = &groups[draw.group];
+            let Some(mesh) = group.variants[draw.variant].levels.get(draw.level) else {
+                continue;
+            };
+            if bound != Some(group.look) {
+                pass.set_bind_group(2, looks.bind_group(group.look), &[]);
+                bound = Some(group.look);
+            }
+            mesh.draw(pass, draw.instances.clone());
+        }
+
+        pass.set_pipeline(pipelines[1]);
+        pass.set_vertex_buffer(0, self.instances.buffer().slice(..));
+        for draw in self.draws.iter().filter(|d| d.level == LEVELS) {
+            let variant = &groups[draw.group].variants[draw.variant];
+            pass.set_bind_group(2, variant.impostor.as_ref(), &[]);
+            pass.draw(0..4, draw.instances.clone());
+        }
+    }
+}

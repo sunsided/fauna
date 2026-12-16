@@ -1,0 +1,23 @@
+too-many-lines-threshold = 60
+cognitive-complexity-threshold = 15
+
+# Plants must be bit-identical on every platform. The platform's own math library differs in the
+# last bits, so the generator uses `fauna::math`, and no SIMD types.
+disallowed-methods = [
+    { path = "f32::sin", reason = "use math::sin" },
+    { path = "f32::cos", reason = "use math::cos" },
+    { path = "f32::sin_cos", reason = "use math::sin_cos" },
+    { path = "f32::tan", reason = "use math::sin_cos" },
+    { path = "f32::acos", reason = "use math::acos" },
+    { path = "f32::atan2", reason = "use math::atan2" },
+    { path = "f32::powf", reason = "use math::powf" },
+    { path = "f32::powi", reason = "multiply instead" },
+    { path = "f32::exp", reason = "use math::exp" },
+    { path = "f32::ln", reason = "use math" },
+    { path = "f32::hypot", reason = "use f32::sqrt, which is exact" },
+    { path = "f32::mul_add", reason = "differs between platforms" },
+]
+disallowed-types = [
+    { path = "glam::Vec3A", reason = "SIMD: results differ between platforms" },
+    { path = "glam::Quat", reason = "SIMD: results differ between platforms" },
+]
