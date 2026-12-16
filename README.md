@@ -45,7 +45,7 @@ camera. `studio/src/stage.rs` shows all of it.
 - **Finishes:** `Natural` and low-poly `Pixel` come from the same skeleton.
 - **Levels of detail:** three meshes, chosen by height on screen and blended with a dither. Trees, bushes and
   flowers end as impostors of two triangles; climbers and moss have none.
-- **Triangle budget:** `Settings::triangles` caps the meshes in view, 1 million by default. Crowded views
+- **Triangle budget:** `Settings::triangles` caps the meshes in view, 500,000 by default. Crowded views
   switch levels earlier. Grass and shadows are not counted.
 - **Occlusion culling:** hills hide the plants and grass behind them. It runs on the CPU and so also works on
   WebGL2. Trees do not hide other trees.

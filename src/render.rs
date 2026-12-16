@@ -103,7 +103,7 @@ impl Default for Settings {
         Self {
             wind: Breeze::default(),
             detail: 1.0,
-            triangles: 1_000_000,
+            triangles: 500_000,
             level: None,
             show_levels: false,
         }

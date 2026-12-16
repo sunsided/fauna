@@ -31,7 +31,7 @@ tasks:
       - cargo test --target wasm32-wasip1 --no-default-features --test golden
 
   bench:
-    desc: Measure growing, painting and culling
+    desc: Measure growing and painting
     cmds:
       - cargo bench --bench plants {{.CLI_ARGS}}
 

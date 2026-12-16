@@ -36,7 +36,7 @@ const BLADES: [&[u32]; 3] = [
     &[0, 1, 6],
 ];
 /// The widest a blade is on screen in pixels for the second and the third of [`BLADES`].
-const NARROW: [f32; 2] = [60.0, 22.0];
+const NARROW: [f32; 2] = [90.0, 40.0];
 
 /// A piece of ground to sow grass on.
 #[derive(Clone, Copy)]
@@ -130,7 +130,7 @@ impl Params {
 fn reach(growth: &Grass) -> [f32; 2] {
     let height = growth.height.clamp(0.02, 10.0);
 
-    [4.0 + height * 8.0, 45.0 + height * 130.0]
+    [2.5 + height * 4.5, 45.0 + height * 130.0]
 }
 
 /// The share of blades to draw at a distance. The same as `kept` in `shaders/grass.wgsl`.
