@@ -25,17 +25,34 @@ task web                              # in the browser, needs trunk
 
 ## Use it
 
-Only the generator, without a renderer (`default-features = false`):
+fauna runs with any renderer. game-toolkit is the one it ships with: the default feature `toolkit` adds it.
 
-```rust
-use fauna::{Finish, PlantMesh, Seed, species};
+### With game-toolkit
 
-let levels = PlantMesh::levels(&species::oak(), Seed(42), None, Finish::Natural);
+Each frame: `Plants::prepare`, then `Frame::cast_shadows` with `Plants::cast_shadows`, then the game's own
+meshes, then `Frame::custom` with `Plants::draw`. `Landscape` fills `Plants` with biomes around the camera.
+`studio/src/stage.rs` shows all of it.
+
+### With your own renderer
+
+Turn off the default features; what is left needs only `glam`, `bytemuck` and `libm`, and runs on wasm too.
+
+```toml
+fauna = { git = "https://github.com/sunsided/fauna", default-features = false }
 ```
 
-In a game, each frame: `Plants::prepare`, then `Frame::cast_shadows` with `Plants::cast_shadows`, then the
-game's own meshes, then `Frame::custom` with `Plants::draw`. `Landscape` fills `Plants` with biomes around the
-camera. `studio/src/stage.rs` shows all of it.
+| You get | From |
+|---|---|
+| Skeletons, and meshes in three levels of detail | `grow`, `PlantMesh::levels`, `Detail::fit` for your own budget |
+| Leaf and bark textures with mip levels, RGBA8 | `Textures::paint` |
+| Endless land, biome by biome, square by square around the camera | `Land`, through your `Nursery` and `Garden` |
+| Which level of detail to show, and how to blend two | `lod::levels`, `lod::SWITCH`; `lod::next_ease` for a triangle budget |
+| What hides behind hills | `horizon::Horizon` with the `Hill`s that `Garden::set_hills` gets |
+
+`examples/own_renderer.rs` uses all of it: `cargo run --release --example own_renderer --no-default-features`.
+
+What stays with game-toolkit, as it runs on the GPU: impostors (baked there), grass (grown in the vertex shader),
+wind (in the shaders; the weights are in each `Vertex`), fake far shadows, and culling against the camera.
 
 ## How it works
 

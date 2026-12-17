@@ -39,7 +39,7 @@ tasks:
     desc: Pedantic clippy with warnings as errors
     cmds:
       - cargo clippy --workspace --all-targets --all-features -- -D warnings
-      - cargo clippy --no-default-features -- -D warnings
+      - cargo clippy --no-default-features --all-targets -- -D warnings
 
   check:wasm:
     desc: Pedantic clippy for the browser
