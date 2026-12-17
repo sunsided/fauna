@@ -4,6 +4,7 @@
 //! sides per stem, fewer stems, and fewer but larger leaves (Cook et al., "Stochastic
 //! Simplification of Aggregate Detail", 2007).
 
+mod canopy;
 mod moss;
 mod organ;
 mod stem;
@@ -11,6 +12,7 @@ mod stem;
 use std::cmp::Reverse;
 
 use bytemuck::{Pod, Zeroable};
+use canopy::Canopy;
 use glam::Vec3;
 
 use crate::grow::grow;
@@ -208,7 +210,7 @@ fn thickest(skeleton: &Skeleton) -> f32 {
 }
 
 /// What the vertices of a plant have in common.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 struct Frame {
     /// The middle of the crown, or of the plant.
     center: Vec3,
@@ -220,6 +222,8 @@ struct Frame {
     height: f32,
     /// The colour variation of stems, as a byte.
     neutral: u8,
+    /// How much sky each place in the crown of a tree sees.
+    canopy: Option<Canopy>,
 }
 
 impl Frame {
@@ -244,15 +248,16 @@ impl Frame {
             round: if is_tree { 0.6 } else { 0.0 },
             height: if stands { bounds[1].y.max(1e-3) } else { 0.0 },
             neutral: 128,
+            canopy: is_tree.then(|| Canopy::new(skeleton, bounds)),
         }
     }
 
-    /// How much of the sky the place `p` sees, from 0 to 1. A guess from how deep it is in the
-    /// crown.
+    /// How much of the sky the place `p` sees, from 0 to 1. In a crown, from the leaves above it;
+    /// otherwise a guess from its height.
     fn sky(&self, p: Vec3) -> f32 {
-        if self.round > 0.0 {
-            let depth = ((p - self.center) / self.half).length();
-            return 0.38 + 0.62 * math::smoothstep(0.15, 1.0, depth);
+        if let Some(canopy) = &self.canopy {
+            // Light from the ground and from leaves around still reaches the darkest places.
+            return math::lerp(0.3, 1.0, canopy.sky(p));
         }
         if self.height > 0.0 {
             return 0.5 + 0.5 * math::smoothstep(0.0, 0.6, p.y / self.height);
@@ -307,8 +312,14 @@ impl PlantMesh {
     /// The mesh of a skeleton.
     #[must_use]
     pub fn new(skeleton: &Skeleton, species: &Species, detail: &Detail) -> Self {
+        let frame = Frame::new(species, skeleton, skeleton.bounds());
+
+        Self::framed(skeleton, species, detail, &frame)
+    }
+
+    /// The mesh of a skeleton in `frame`, which all its levels of detail share.
+    fn framed(skeleton: &Skeleton, species: &Species, detail: &Detail, frame: &Frame) -> Self {
         let bounds = skeleton.bounds();
-        let frame = Frame::new(species, skeleton, bounds);
         let triangles = index(detail.triangles(skeleton));
         let mut mesh = Self {
             vertices: Vec::with_capacity(triangles * 3 / 2),
@@ -324,12 +335,12 @@ impl PlantMesh {
                 &mut mesh,
                 skeleton,
                 stem,
-                (&frame, &species.bark),
+                (frame, &species.bark),
                 detail,
                 widest,
             );
         }
-        organ::build(&mut mesh, skeleton, species, &frame, detail);
+        organ::build(&mut mesh, skeleton, species, frame, detail);
 
         mesh
     }
@@ -362,11 +373,12 @@ impl PlantMesh {
             Finish::Pixel => PIXEL,
         };
         let finest = Detail::fit(skeleton, budgets[0]).triangles(skeleton);
+        let frame = Frame::new(species, skeleton, skeleton.bounds());
 
         std::array::from_fn(|level| {
             let share = math::round(float(finest) * SHARES[level], finest);
             let detail = Detail::fit(skeleton, budgets[level].min(share));
-            Self::new(skeleton, species, &detail)
+            Self::framed(skeleton, species, &detail, &frame)
         })
     }
 

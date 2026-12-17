@@ -119,6 +119,18 @@ pub fn round(x: f32, max: u32) -> u32 {
     nearest.min(max)
 }
 
+/// The whole number at or below `x`, from 0 to `max`. Below 0 and NaN count as 0. Faster than
+/// [`round`] where `floor` is not an instruction of the processor.
+#[must_use]
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "the cast saturates and cuts towards 0, which is the floor from 0 up, and `min` follows"
+)]
+pub fn whole(x: f32, max: u32) -> u32 {
+    (x as u32).min(max)
+}
+
 /// A share from 0 to 1 as a byte. Values outside are clamped.
 #[must_use]
 #[expect(

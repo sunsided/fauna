@@ -139,6 +139,8 @@ fn add_card(
         OrganKind::Petal | OrganKind::Disc | OrganKind::Cap => texture::PETAL,
     };
     let sway = math::unorm8(frame.sway(organ.pos));
+    // Once for the whole organ: it is small next to the cells of the canopy.
+    let sky = math::unorm8(frame.sky(organ.pos + organ.dir * organ.length * 0.5));
     for row in 0..rows {
         let v = float(row) / float(rows - 1);
         // A parabola down, shortened so that the leaf keeps its length.
@@ -167,12 +169,7 @@ fn add_card(
                     phase,
                     math::unorm8(shape.flutter * (0.15 + 0.85 * v)),
                 ],
-                tint: [
-                    math::unorm8(organ.tint),
-                    math::unorm8(frame.sky(pos)),
-                    layer,
-                    0,
-                ],
+                tint: [math::unorm8(organ.tint), sky, layer, 0],
             });
         }
     }
