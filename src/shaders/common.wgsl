@@ -56,7 +56,10 @@ fn plant_shade(look: Look, world: vec3<f32>) -> vec3<f32> {
             * (max(sun, 0.0) * lit + through * max(0.35 - sun * 0.65, 0.0) * ahead * glowing)
             * (0.45 + 0.55 * look.sky);
         if look.gloss > 0.0 {
-            shine = scene.dir_color.rgb * lit * look.sky * waxy(n, view, l, look.gloss, look.spread);
+            // Full strength from about the gloss of ivy, so that fading the gloss fades the highlight.
+            let strength = min(look.gloss * 8.0, 1.0);
+            shine = scene.dir_color.rgb * lit * look.sky * strength
+                * waxy(n, view, l, look.gloss, look.spread);
         }
     }
     for (var i = 0u; i < min(scene.counts.x, 8u); i++) {
