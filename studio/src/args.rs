@@ -46,6 +46,8 @@ pub struct Args {
     pub screenshot: Option<PathBuf>,
     /// How much the plants may cost.
     pub quality: Quality,
+    /// Direction of the sun in degrees around, and above the horizon.
+    pub sun: Option<[f32; 2]>,
 }
 
 impl Default for Args {
@@ -69,6 +71,7 @@ impl Default for Args {
             night: false,
             screenshot: None,
             quality: Quality::default(),
+            sun: None,
         }
     }
 }
@@ -105,6 +108,7 @@ impl Args {
                 "--night" => parsed.night = true,
                 "--screenshot" => parsed.screenshot = Some(value()?.into()),
                 "--quality" => parsed.quality = quality(&value()?)?,
+                "--sun" => parsed.sun = Some([value()?.parse()?, value()?.parse()?]),
                 _ => anyhow::bail!("unknown option {option}"),
             }
         }

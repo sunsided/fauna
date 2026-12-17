@@ -71,7 +71,7 @@ impl Game for App {
             seed: args.seed,
             finish: args.finish,
             scene: args.scene,
-            sun: [54.0, 44.0],
+            sun: args.sun.unwrap_or([54.0, 44.0]),
             haze: args.haze,
             night: args.night,
             quality: args.quality,

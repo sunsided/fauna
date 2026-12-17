@@ -23,6 +23,13 @@ tasks:
     cmds:
       - trunk serve --release {{.CLI_ARGS}}
 
+  shots:
+    desc: Take the reference pictures and measure each (task shots -- ultra; RUN="xvfb-run -a" without a display)
+    deps: []
+    cmds:
+      - cargo build --release -p fauna-studio
+      - scripts/shots.sh {{.CLI_ARGS}}
+
   test:
     desc: Run the tests
     cmds:
