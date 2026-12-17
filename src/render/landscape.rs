@@ -16,7 +16,7 @@ const HILL: f32 = 48.0;
 /// Heights per edge of such a square.
 const HILL_STEPS: u32 = 4;
 /// Distance up to which plants are shown, relative to their size.
-const REACH: f32 = 130.0;
+const REACH: f32 = 180.0;
 /// Squares of plants from the camera to the edge of what is shown.
 const SQUARES: f32 = 7.0;
 /// Metres by which the border between two biomes is frayed.

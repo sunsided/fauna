@@ -130,7 +130,7 @@ impl Params {
 fn reach(growth: &Grass) -> [f32; 2] {
     let height = growth.height.clamp(0.02, 10.0);
 
-    [2.5 + height * 4.5, 45.0 + height * 130.0]
+    [2.5 + height * 4.5, 60.0 + height * 190.0]
 }
 
 /// The share of blades to draw at a distance. The same as `kept` in `shaders/grass.wgsl`.

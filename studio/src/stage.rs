@@ -397,7 +397,7 @@ impl Stage {
             radius,
         };
         let (shadow, outer) = if is_vast {
-            (area(22.0), vec![area(80.0), area(300.0)])
+            (area(20.0), vec![area(90.0), area(450.0)])
         } else {
             let radius = (self.size * 1.6).clamp(0.5, 60.0);
             (
