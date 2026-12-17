@@ -59,11 +59,21 @@ pub(super) fn build(
     let points = skeleton.points_of(stem);
     let ribs = skeleton.ribs.filter(|_| detail.sides >= 5);
     let around = sides(points[0].radius, detail, thickest, ribs);
-    let scale = uv_scale(points, bark, ribs);
+    let rings = rings(points.len(), detail.step);
+    let scale = uv_scale(points, bark, ribs, rings.clone());
     let columns = columns(around, ribs, scale[0]);
+    let ring = Ring {
+        columns: &columns,
+        ribs,
+        stem,
+        frame,
+    };
     let mut side = None;
-    let mut before = None;
-    for i in rings(points.len(), detail.step) {
+    // The last ring: its point, its axes, its first vertex and its texture coordinate along.
+    let mut last: Option<(usize, [Vec3; 2], u32, f32)> = None;
+    // Where the texture coordinate along the stem starts, so that it stays below `UV_RANGE`.
+    let mut start = 0.0;
+    for i in rings {
         let next = points[(i + 1).min(points.len() - 1)].pos;
         let previous = points[i.saturating_sub(1)].pos;
         let dir = (next - previous).normalize_or(Vec3::Y);
@@ -71,16 +81,15 @@ pub(super) fn build(
         let across = math::reject(side.unwrap_or(Vec3::X), dir);
         side = Some(across);
 
-        let first = mesh.next();
-        for &(t, u) in &columns {
-            let (s, c) = math::sin_cos(t * TAU);
-            let out = across * c + dir.cross(across) * s;
-            let tangent = dir.cross(across) * c - across * s;
-            let uv = [u, points[i].along * scale[1]];
-            let shape = ribbed(ribs, t * TAU, out, tangent);
-            mesh.vertices
-                .push(vertex(&points[i], shape, uv, (stem, frame)));
+        let v = points[i].along * scale[1];
+        let mut before = last.map(|(_, _, first, _)| first);
+        if let Some((j, axes, _, was)) = last.filter(|_| v - start > UV_RANGE) {
+            // Repeat the last ring with the coordinate started again.
+            start = was.floor();
+            before = Some(ring.add(mesh, &points[j], axes, was - start));
         }
+        let first = ring.add(mesh, &points[i], [across, dir], v - start);
+        last = Some((i, [across, dir], first, v));
         if let Some(before) = before {
             for k in 0..count(columns.len()) - 1 {
                 // With ribs, each starts its own run of the texture.
@@ -89,7 +98,42 @@ pub(super) fn build(
                 }
             }
         }
-        before = Some(first);
+    }
+}
+
+/// What the rings of one stem share.
+struct Ring<'a> {
+    /// The columns of vertices around, see [`columns`].
+    columns: &'a [(f32, f32)],
+    /// The ribs, if any.
+    ribs: Option<Ribs>,
+    /// The stem.
+    stem: &'a Stem,
+    /// The plant's frame.
+    frame: &'a Frame,
+}
+
+impl Ring<'_> {
+    /// Add the ring around `point` with the axes `across` and `dir`, at the texture coordinate
+    /// `v` along the stem. Gives its first vertex.
+    fn add(
+        &self,
+        mesh: &mut PlantMesh,
+        point: &StemPoint,
+        [across, dir]: [Vec3; 2],
+        v: f32,
+    ) -> u32 {
+        let first = mesh.next();
+        for &(t, u) in self.columns {
+            let (s, c) = math::sin_cos(t * TAU);
+            let out = across * c + dir.cross(across) * s;
+            let tangent = dir.cross(across) * c - across * s;
+            let shape = ribbed(self.ribs, t * TAU, out, tangent);
+            mesh.vertices
+                .push(vertex(point, shape, [u, v], (self.stem, self.frame)));
+        }
+
+        first
     }
 }
 
@@ -147,7 +191,13 @@ fn vertex(
 }
 
 /// How often the bark repeats around the stem, and per metre along it. With ribs, once per rib.
-fn uv_scale(points: &[StemPoint], bark: &Bark, ribs: Option<Ribs>) -> [f32; 2] {
+/// Along the stem, no step between two of `rings` may span more than half of [`UV_RANGE`].
+fn uv_scale(
+    points: &[StemPoint],
+    bark: &Bark,
+    ribs: Option<Ribs>,
+    rings: impl Iterator<Item = usize> + Clone,
+) -> [f32; 2] {
     let tile = if bark.tile.is_finite() {
         bark.tile.clamp(0.01, 100.0)
     } else {
@@ -157,9 +207,13 @@ fn uv_scale(points: &[StemPoint], bark: &Bark, ribs: Option<Ribs>) -> [f32; 2] {
     let turns = ribs.map_or(math::round(around, 8).max(1), |ribs| ribs.count);
     // Thin stems show the pattern smaller, but not as much as they are thinner.
     let along = 1.0 / (tile * around.clamp(0.3, 1.0));
-    let length = points[points.len() - 1].along.max(1e-3);
+    let longest = rings
+        .clone()
+        .zip(rings.skip(1))
+        .map(|(a, b)| points[b].along - points[a].along)
+        .fold(1e-3, f32::max);
 
-    [float(turns), along.min(UV_RANGE / length)]
+    [float(turns), along.min(UV_RANGE * 0.5 / longest)]
 }
 
 #[cfg(test)]
