@@ -1,5 +1,6 @@
 //! What hides behind hills. The ground itself is the occluder, so this needs nothing from the GPU
-//! and works everywhere, also in the first frame after a jump.
+//! and works everywhere, also in the first frame after a jump. [`Land`](crate::land::Land) gives
+//! the [`Hill`]s; any renderer can ask [`Horizon`] before it draws something.
 
 use glam::{Vec2, Vec3};
 
@@ -23,7 +24,7 @@ pub struct Hill {
 
 /// The slope up to which the ground covers the view, by direction and distance.
 #[derive(Debug, Default)]
-pub(super) struct Horizon {
+pub struct Horizon {
     /// Where the camera is.
     eye: Vec3,
     /// [`BINS`] slopes for each of [`RINGS`]. Ring `i` holds the ground nearer than `i` widths.
@@ -137,11 +138,13 @@ impl Horizon {
     }
 
     /// Whether the ground hides all of a ball.
+    #[must_use]
     pub fn hides_ball(&self, center: Vec3, radius: f32) -> bool {
         self.hides(center - radius, center + radius)
     }
 
     /// Whether the ground hides all of the box `[low, high]`.
+    #[must_use]
     pub fn hides(&self, low: Vec3, high: Vec3) -> bool {
         if self.slopes.is_empty() {
             return false;

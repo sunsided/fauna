@@ -10,9 +10,9 @@ use game_toolkit::prelude::wgpu::{self, util::DeviceExt};
 use glam::Vec3;
 
 use super::cull::View;
-use super::horizon::Horizon;
 use super::look::{linear, uniform_buffer, uniform_entry};
 use super::mesh::GrowBuffer;
+use crate::horizon::Horizon;
 use crate::math::{self, count, float, index};
 use crate::mesh::Finish;
 use crate::seed::{Key, Purpose, Seed};
@@ -140,9 +140,9 @@ fn kept(distance: f32, [near, far]: [f32; 2]) -> f32 {
     thin * thin.sqrt() * (1.0 - math::smoothstep(0.7, 1.0, distance / far))
 }
 
-/// Grass from [`Lawns::add`].
+/// A kind of grass in [`Plants`](super::Plants), sown in squares by a [`Landscape`](super::Landscape).
 #[derive(Clone, Copy, Debug)]
-pub(super) struct LawnId(usize);
+pub struct LawnId(usize);
 
 /// Tiles that come and go together.
 struct Patch {
@@ -346,7 +346,7 @@ impl Lawns {
             return;
         };
         let edge = lawn.size * float(PATCH);
-        let low = super::landscape::corner(patch) * edge;
+        let low = crate::land::corner(patch) * edge;
         let field = Field {
             low: low.to_array(),
             high: (low + edge).to_array(),

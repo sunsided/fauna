@@ -3,8 +3,8 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
+use fauna::lod::{SWITCH, SWITCH_MESH};
 use fauna::math::float;
-use fauna::render::{SWITCH, SWITCH_MESH};
 use fauna::{Species, species::Habit};
 use game_toolkit::prelude::winit::event::WindowEvent;
 use game_toolkit::prelude::{Context, Frame, Game, Key, MouseButton, Result, Ui};

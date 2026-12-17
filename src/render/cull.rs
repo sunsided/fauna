@@ -5,17 +5,11 @@ use std::ops::Range;
 use game_toolkit::prelude::{Camera, Graphics, Mat4};
 use glam::{Vec3, Vec4};
 
-use super::horizon::Horizon;
-use super::{Instance, Placement, SHOWN, Settings, variant_of};
+use super::{Instance, Placement, Settings, variant_of};
+use crate::horizon::Horizon;
+use crate::lod::{self, BAND, SHOWN, SWITCH, SWITCH_MESH};
 use crate::math::{self, count, float};
 
-/// Height on screen in pixels below which each level of detail gives way to the next. After the
-/// last, plants vanish.
-pub const SWITCH: [f32; SHOWN] = [520.0, 220.0, 90.0, 4.0];
-/// The same for plants without impostors.
-pub const SWITCH_MESH: [f32; SHOWN - 1] = [520.0, 220.0, 8.0];
-/// The share of a switch height over which both levels blend.
-const BAND: f32 = 0.15;
 /// The share of the reach of a species over which its plants appear.
 const EDGE: f32 = 0.12;
 /// The most cells along an axis.
@@ -453,38 +447,13 @@ impl Shown {
     }
 }
 
-/// The ease for the next frame, after one with `ease` had that many `triangles`. It changes slowly, so
-/// that nobody sees it.
-pub(super) fn next_ease(ease: f32, triangles: u64, limit: u64) -> f32 {
-    #[expect(clippy::cast_precision_loss, reason = "it only steers")]
-    let load = triangles as f32 / limit.max(1) as f32;
-    // The triangles in view grow with about the square of the distance.
-    let wanted = ease / load.max(1e-3).sqrt();
-    // Not for a small difference, which would go back and forth.
-    if (0.9..=1.0).contains(&load) {
-        return ease;
-    }
-
-    wanted.clamp(ease * 0.96, ease * 1.01).clamp(0.2, 1.0)
-}
-
 /// The one or two levels of detail for a plant of the given height on screen, each with its fade.
+/// `forced` shows that level everywhere.
 fn levels(pixels: f32, forced: Option<usize>, limits: &[f32]) -> [Option<(usize, f32)>; 2] {
-    if let Some(level) = forced {
-        return [Some((level.min(limits.len() - 1), 1.0)), None];
+    match forced {
+        Some(level) => [Some((level.min(limits.len() - 1), 1.0)), None],
+        None => lod::levels(pixels, limits),
     }
-    let Some(level) = limits.iter().position(|&limit| pixels >= limit) else {
-        return [None, None];
-    };
-
-    let share = (pixels - limits[level]) / (limits[level] * BAND);
-    if share >= 1.0 {
-        return [Some((level, 1.0)), None];
-    }
-
-    let next = (level + 1 < limits.len()).then_some((level + 1, -share));
-
-    [Some((level, share)), next]
 }
 
 #[cfg(test)]
@@ -492,39 +461,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn blended_levels_complement_each_other() {
-        for pixels in [1000.0, 560.0, 521.0, 519.0, 240.0, 221.0, 150.0, 95.0, 30.0] {
-            let shown: Vec<_> = levels(pixels, None, &SWITCH)
-                .into_iter()
-                .flatten()
-                .collect();
-            let share: f32 = shown
-                .iter()
-                .map(|&(_, f)| if f < 0.0 { 1.0 + f } else { f })
-                .sum();
-            assert!((share - 1.0).abs() < 1e-5, "{pixels}: {shown:?}");
-        }
-        assert_eq!(levels(2.0, None, &SWITCH), [None, None]);
+    fn a_level_can_be_forced() {
         assert_eq!(levels(2.0, Some(9), &SWITCH_MESH), [Some((2, 1.0)), None]);
-    }
-
-    #[test]
-    fn detail_settles_within_the_limit() {
-        // A view with 4 million triangles at full detail.
-        let mut ease = 1.0_f32;
-        let triangles = |ease: f32| u64::from(math::round(4e6 * ease * ease, u32::MAX));
-        for _ in 0..300 {
-            ease = next_ease(ease, triangles(ease), 1_000_000);
-        }
-        assert!((0.44..=0.5).contains(&ease), "{ease}");
-        assert_eq!(
-            next_ease(ease, triangles(ease), 1_000_000).to_bits(),
-            ease.to_bits()
-        );
-        for _ in 0..300 {
-            ease = next_ease(ease, 10_000, 1_000_000);
-        }
-        assert_eq!(ease.to_bits(), 1.0_f32.to_bits());
     }
 
     #[test]

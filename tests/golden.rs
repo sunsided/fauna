@@ -129,3 +129,75 @@ fn skeletons_are_finite_for_any_settings() {
         }
     }
 }
+
+/// Counts what a [`fauna::Land`] puts where, for [`lands_are_the_same`].
+#[derive(Default)]
+struct Ledger {
+    /// The hash of all placements, square by square in the order they came.
+    words: Vec<u32>,
+    /// Squares with grass.
+    lawns: u32,
+}
+
+impl fauna::Nursery for Ledger {
+    type Stand = u32;
+    type Lawn = ();
+
+    fn add_stand(&mut self, species: &Species, _: &[Seed]) -> (u32, f32) {
+        // Fixed sizes, so that only the land is tested.
+        let size = if species.name == "Oak" { 12.0 } else { 0.6 };
+        (u32::from(size > 1.0), size)
+    }
+
+    fn set_reach(&mut self, _: u32, _: f32) {}
+
+    fn add_lawn(&mut self, _: &Species, _: Seed) -> Option<((), [f32; 2])> {
+        Some(((), [16.0, 90.0]))
+    }
+}
+
+impl fauna::Garden for Ledger {
+    type Stand = u32;
+    type Lawn = ();
+
+    fn place(&mut self, stand: u32, [x, z]: [i32; 2], placements: &[fauna::Placement]) {
+        self.words
+            .extend([stand, x.cast_unsigned(), z.cast_unsigned()]);
+        for p in placements {
+            let numbers = [p.pos.x, p.pos.y, p.pos.z, p.yaw, p.scale].map(f32::to_bits);
+            self.words.extend(numbers.into_iter().chain([p.seed]));
+        }
+    }
+
+    fn sow(
+        &mut self,
+        (): (),
+        _: [i32; 2],
+        _: &dyn Fn(f32, f32) -> f32,
+        _: &dyn Fn(f32, f32) -> bool,
+    ) {
+        self.lawns += 1;
+    }
+
+    fn unsow(&mut self, (): (), _: [i32; 2]) {}
+}
+
+/// Land needs no renderer, and the same seed gives the same plants on every platform.
+#[test]
+fn lands_are_the_same() {
+    let mut ledger = Ledger::default();
+    let biomes = [fauna::biome::woodland(), fauna::biome::meadows()];
+    let mut land = fauna::Land::new(&mut ledger, &biomes, Seed(5), 150.0);
+    land.budget = u32::MAX;
+    let ground = |x: f32, z: f32| fauna::Spot {
+        height: fauna::math::sin(x * 0.02) * 3.0 + z * 0.01,
+        biome: Some(usize::from(x > 20.0)),
+    };
+    assert!(land.update(&mut ledger, Vec3::new(10.0, 2.0, -5.0), &ground));
+    let found = (
+        ledger.words.len(),
+        ledger.lawns,
+        hash(ledger.words.iter().copied()),
+    );
+    assert_eq!(found, (62_442, 374, 0xba33_77e9_68d8_70cb));
+}

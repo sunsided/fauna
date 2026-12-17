@@ -10,7 +10,6 @@
 mod batch;
 mod cull;
 mod grass;
-mod horizon;
 mod impostor;
 mod landscape;
 mod look;
@@ -30,32 +29,17 @@ use crate::species::{Habit, Species};
 use crate::surface::Host;
 use batch::Batch;
 use cull::{Blend, Cells, View};
-pub use cull::{SWITCH, SWITCH_MESH};
-pub use grass::Field;
-use grass::{LawnId, Lawns};
-pub use horizon::Hill;
-use horizon::Horizon;
+use grass::Lawns;
+pub use grass::{Field, LawnId};
 use impostor::Baker;
-pub use landscape::{Landscape, Spot};
+pub use landscape::Landscape;
 use look::Looks;
 use mesh::GpuMesh;
 use pipeline::{Layouts, Pipelines};
 
-/// Number of levels of detail: the meshes, and the impostor after them.
-pub const SHOWN: usize = LEVELS + 1;
-
-/// Where a plant stands.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Placement {
-    /// Position of its foot.
-    pub pos: Vec3,
-    /// Turn around the vertical axis in radians.
-    pub yaw: f32,
-    /// Size relative to the species'.
-    pub scale: f32,
-    /// Picks one of the species' variants, and details that differ from plant to plant.
-    pub seed: u32,
-}
+use crate::horizon::{Hill, Horizon};
+use crate::land::Placement;
+use crate::lod::SHOWN;
 
 /// Plants of one species, from [`Plants::add_species`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -442,7 +426,7 @@ impl Plants {
     /// frame, before drawing.
     pub fn prepare(&mut self, gfx: &Graphics) {
         let drawn = self.stats.triangles.iter().sum();
-        self.ease = cull::next_ease(self.ease, drawn, self.settings.triangles);
+        self.ease = crate::lod::next_ease(self.ease, drawn, self.settings.triangles);
         let view = View::new(gfx, self.ease);
         self.horizon.look(Vec3::from(gfx.camera3d.eye), &self.hills);
         let horizon = Some(&self.horizon);

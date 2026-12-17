@@ -3,10 +3,10 @@
 use game_toolkit::prelude::wgpu;
 
 use super::cull::{Blend, Shown, View};
-use super::horizon::Horizon;
 use super::look::Looks;
 use super::mesh::GrowBuffer;
 use super::{Group, Instance, Settings, Stats};
+use crate::horizon::Horizon;
 use crate::mesh::LEVELS;
 
 /// Instances of one mesh in the instance buffer.

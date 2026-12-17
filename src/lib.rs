@@ -13,7 +13,10 @@
 
 pub mod biome;
 pub mod grow;
+pub mod horizon;
+pub mod land;
 mod leaf;
+pub mod lod;
 pub mod math;
 pub mod mesh;
 #[cfg(feature = "toolkit")]
@@ -26,11 +29,11 @@ pub mod texture;
 
 pub use biome::{Biome, Stand};
 pub use grow::grow;
+pub use horizon::Hill;
+pub use land::{Garden, Land, Nursery, Placement, Spot};
 pub use mesh::{Detail, Finish, LEVELS, PlantMesh, Vertex};
 #[cfg(feature = "toolkit")]
-pub use render::{
-    Breeze, Field, Hill, Landscape, Placement, Plants, Settings, SpeciesId, Spot, Stats,
-};
+pub use render::{Breeze, Field, Landscape, Plants, Settings, SpeciesId, Stats};
 pub use seed::{GENERATION_VERSION, Seed};
 pub use skeleton::{Organ, OrganKind, Skeleton, Stem, StemPoint};
 pub use species::Species;
