@@ -233,4 +233,27 @@ mod tests {
         assert_eq!(ribbed.last(), Some(&(1.0, 1.0)));
         assert_eq!(columns(4, None, 2.0)[4], (1.0, 2.0));
     }
+
+    #[test]
+    fn long_stems_keep_the_size_of_their_bark() {
+        // A 7 m column with a point every 70 cm, longer than `UV_RANGE` tiles.
+        let points: Vec<_> = (0..11_u8)
+            .map(|i| StemPoint {
+                pos: Vec3::Y * f32::from(i) * 0.7,
+                radius: 0.24,
+                along: f32::from(i) * 0.7,
+                sway: 0.0,
+            })
+            .collect();
+        let bark = Bark {
+            kind: crate::species::BarkKind::Spiny,
+            light: [0.8; 3],
+            dark: [0.3; 3],
+            tile: 0.11,
+            moss: 0.0,
+        };
+        let [_, along] = uv_scale(&points, &bark, None, 0..points.len());
+        assert!((along - 1.0 / 0.11).abs() < 1e-3, "{along}");
+        assert!(7.0 * along > UV_RANGE);
+    }
 }
