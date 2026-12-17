@@ -4,7 +4,8 @@
 struct Globals {
     // xy: direction of the wind on the ground, unit length; z: its strength; w: gusts.
     wind: vec4<f32>,
-    // x: 1 to show the levels of detail in colours; y: 1 if the target has several samples.
+    // x: 1 to show the levels of detail in colours; y: 1 if the target has several samples; z: the
+    // distance up to which plants cast shadows into the shadow maps.
     debug: vec4<f32>,
 };
 

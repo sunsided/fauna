@@ -52,7 +52,9 @@ camera. `studio/src/stage.rs` shows all of it.
 ## Limits
 
 - Grass follows the heights at the corners of its tiles, not every bump between them.
-- Far plants cast the shadow of a flat picture that faces the light.
+- Plants cast real shadows up to `Settings::shadow_reach`, 100 m by default. Beyond it, trees and bushes cast
+  a soft spot on the ground instead: two triangles each, stretched away from the sun, without any shadow map.
+  Spots ignore slopes and lie flat at the foot of the plant.
 - The browser has been checked on WebGL2 only. WebGPU has not drawn a picture yet: Chrome's WebGPU failed on the
   test machine, even for an empty page.
 

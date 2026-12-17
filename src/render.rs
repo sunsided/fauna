@@ -92,6 +92,9 @@ pub struct Settings {
     /// Triangles of meshes per frame, at most, without shadows and grass. Where plants stand close
     /// together, the levels of detail change earlier to stay below it, within about a second.
     pub triangles: u64,
+    /// The distance in metres up to which plants cast shadows into the shadow maps. Impostors
+    /// beyond it cast a soft spot on the ground instead, which costs next to nothing.
+    pub shadow_reach: f32,
     /// Show this level of detail everywhere: 0 for the finest, [`LEVELS`] for impostors.
     pub level: Option<usize>,
     /// Tint each level of detail in its own colour.
@@ -104,6 +107,7 @@ impl Default for Settings {
             wind: Breeze::default(),
             detail: 1.0,
             triangles: 500_000,
+            shadow_reach: 100.0,
             level: None,
             show_levels: false,
         }
@@ -497,6 +501,9 @@ impl Plants {
             target.set_pipeline(&pipelines.grass);
             self.lawns.draw(&mut target);
         }
+        // Last, so that they darken grass too.
+        self.batch
+            .draw_spots(&mut target, &self.groups, &pipelines.spots);
     }
 
     /// Draw the shadows of the plants into a shadow map, with the levels of detail that the camera
@@ -511,7 +518,9 @@ impl Plants {
         }
         let batch = &mut self.shadows[self.maps];
         self.maps += 1;
-        let view = view.for_shadows(&cast.view_proj);
+        let view = view
+            .for_shadows(&cast.view_proj)
+            .up_to(self.settings.shadow_reach);
         batch.choose(
             gpu,
             &self.groups,

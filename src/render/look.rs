@@ -209,7 +209,7 @@ impl Looks {
             debug: [
                 f32::from(settings.show_levels),
                 f32::from(samples > 1),
-                0.0,
+                settings.shadow_reach,
                 0.0,
             ],
         };

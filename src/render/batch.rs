@@ -120,4 +120,20 @@ impl Batch {
             pass.draw(0..4, draw.instances.clone());
         }
     }
+
+    /// Draw the spots of shade of the impostors with `pipeline`.
+    pub fn draw_spots(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        groups: &[Group],
+        pipeline: &wgpu::RenderPipeline,
+    ) {
+        pass.set_pipeline(pipeline);
+        pass.set_vertex_buffer(0, self.instances.buffer().slice(..));
+        for draw in self.draws.iter().filter(|d| d.level == LEVELS) {
+            let variant = &groups[draw.group].variants[draw.variant];
+            pass.set_bind_group(2, variant.impostor.as_ref(), &[]);
+            pass.draw(0..4, draw.instances.clone());
+        }
+    }
 }

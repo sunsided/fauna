@@ -151,3 +151,62 @@ fn fs_impostor(in: CardOut) -> @location(0) vec4<f32> {
     }
     return vec4<f32>(scene_fog(in.world, color), alpha);
 }
+
+// A spot of shade on the ground, in the place of a shadow.
+struct SpotOut {
+    @builtin(position) clip: vec4<f32>,
+    // Where in the spot, from -1 to 1 on each axis.
+    @location(0) at: vec2<f32>,
+    // How much darker the ground gets in the middle.
+    @location(1) @interpolate(flat) dark: f32,
+    @location(2) world: vec3<f32>,
+};
+
+// Corner `index` of the spot of the plant at `place`. Spots appear where plants stop casting
+// shadows into the shadow maps.
+@vertex
+fn vs_spot(@builtin(vertex_index) index: u32, @location(5) place: vec4<f32>, @location(6) look: vec4<f32>) -> SpotOut {
+    var out: SpotOut;
+    let sun = scene.dir_direction.xyz;
+    let center = card_center(place, look);
+    let eye = scene.eye_time.xyz;
+    let distance = length(center - eye);
+    let reach = globals.debug.z;
+    let start = clamp((distance - reach * 0.88) / (reach * 0.12), 0.0, 1.0);
+    let lit = scene.dir_color.rgb * max(sun.y, 0.0);
+    // Shade keeps only the light of the sky.
+    let ground = scene.ambient.rgb * 0.9;
+    let shaded = dot(ground, vec3<f32>(1.0)) / max(dot(ground + lit, vec3<f32>(1.0)), 1e-4);
+    let radius = params.ball.w * place.w * 0.8;
+    // Small plants would only make dots.
+    let size = smoothstep(0.6, 2.0, radius);
+    out.dark = (1.0 - shaded) * 0.6 * start * size * f32(sun.y > 0.05);
+
+    // Along the ground, away from the sun, and longer the lower it is.
+    let height = center.y - place.y;
+    let rise = max(sun.y, 0.25);
+    let along = normalize(vec2<f32>(-sun.x, -sun.z) + vec2<f32>(1e-5, 0.0));
+    let across = vec2<f32>(-along.y, along.x);
+    let middle = place.xz + along * height / rise;
+    out.at = vec2<f32>(f32(index & 1u), f32((index >> 1u) & 1u)) * 2.0 - 1.0;
+    let flat = middle + along * out.at.x * radius / rise + across * out.at.y * radius;
+    var world = vec3<f32>(flat.x, place.y, flat.y);
+    // Towards the camera, so that sloped ground does not hide it.
+    world += normalize(eye - world) * (1.5 + distance * 0.015);
+    out.world = world;
+    out.clip = camera.view_proj * vec4<f32>(world, 1.0);
+    return out;
+}
+
+@fragment
+fn fs_spot(in: SpotOut) -> @location(0) vec4<f32> {
+    let r = length(in.at);
+    let edge = select(1.0 - smoothstep(0.45, 1.0, r), step(r, 0.8), params.look.x > 0.5);
+    // Fog hides shade as it hides everything else.
+    let clear = scene_fog(in.world, vec3<f32>(1.0)).g - scene_fog(in.world, vec3<f32>(0.0)).g;
+    let shade = 1.0 - in.dark * edge * clear;
+    if shade > 0.999 {
+        discard;
+    }
+    return vec4<f32>(vec3<f32>(shade), 1.0);
+}

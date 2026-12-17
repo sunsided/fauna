@@ -82,7 +82,10 @@ impl View {
 
     /// The same view up to a distance.
     pub const fn up_to(&self, reach: f32) -> Self {
-        Self { reach, ..*self }
+        Self {
+            reach: self.reach.min(reach),
+            ..*self
+        }
     }
 
     /// How much of something at a distance to show: less and less near the reach.

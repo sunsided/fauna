@@ -49,6 +49,8 @@ struct Program {
     layout: wgpu::PipelineLayout,
     /// Whether alpha makes the outline, not triangles.
     is_cut_out: bool,
+    /// Whether it darkens what is there, without depth of its own.
+    is_shade: bool,
     /// What the vertices form.
     topology: wgpu::PrimitiveTopology,
     /// The vertex buffers.
@@ -73,9 +75,10 @@ impl Program {
                 source: wgpu::ShaderSource::Wgsl(source.into()),
             }),
             entries,
-            is_cut_out: entries[0] != "vs_grass",
+            is_cut_out: !matches!(entries[0], "vs_grass" | "vs_spot"),
+            is_shade: entries[0] == "vs_spot",
             // Without indices, there are just the four corners of a card.
-            topology: if entries[0] == "vs_impostor" {
+            topology: if matches!(entries[0], "vs_impostor" | "vs_spot") {
                 wgpu::PrimitiveTopology::TriangleStrip
             } else {
                 wgpu::PrimitiveTopology::TriangleList
@@ -99,9 +102,13 @@ impl Program {
             device,
             &self.layout,
             self.entries,
-            &depth_state(target),
+            &depth_state(target, !self.is_shade),
             multisample(target, self.is_cut_out),
-            &[Some(target.format.into())],
+            &[Some(wgpu::ColorTargetState {
+                format: target.format,
+                blend: self.is_shade.then_some(MULTIPLY),
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
         )
     }
 
@@ -192,6 +199,8 @@ pub(super) struct Set {
     pub grass: wgpu::RenderPipeline,
     /// For impostors.
     pub impostors: wgpu::RenderPipeline,
+    /// For the spots of shade of impostors.
+    pub spots: wgpu::RenderPipeline,
 }
 
 /// The pipelines made so far. A frame can have an HDR or an sRGB target.
@@ -202,6 +211,8 @@ pub(super) struct Pipelines {
     grass: Program,
     /// The program for impostors.
     impostors: Program,
+    /// The program for the spots of shade of impostors.
+    spots: Program,
     /// The pipelines for shadow maps: for plants and for impostors.
     shadows: [wgpu::RenderPipeline; 2],
     /// The pipelines with their targets.
@@ -236,6 +247,13 @@ impl Pipelines {
                     layouts.impostors,
                 ),
             ],
+            spots: Program::new(
+                gfx,
+                &[HEMI_WGSL, IMPOSTOR_WGSL],
+                ["vs_spot", "fs_spot"],
+                layouts.impostors,
+                vec![Some(INSTANCE)],
+            ),
             plants,
             impostors,
             grass: Program::new(gfx, &[HASH_WGSL, GRASS_WGSL], grass, layouts.grass, tiles),
@@ -268,6 +286,7 @@ impl Pipelines {
             plants: self.plants.pipeline(pass.device, target),
             grass: self.grass.pipeline(pass.device, target),
             impostors: self.impostors.pipeline(pass.device, target),
+            spots: self.spots.pipeline(pass.device, target),
         };
         self.made.push((target, set.clone()));
 
@@ -275,11 +294,22 @@ impl Pipelines {
     }
 }
 
-/// The depth test for `target`. The pass's own state neither tests nor writes depth.
-fn depth_state(target: Target) -> wgpu::DepthStencilState {
+/// Multiplies what is there with the colour of the fragment.
+const MULTIPLY: wgpu::BlendState = wgpu::BlendState {
+    color: wgpu::BlendComponent {
+        src_factor: wgpu::BlendFactor::Zero,
+        dst_factor: wgpu::BlendFactor::Src,
+        operation: wgpu::BlendOperation::Add,
+    },
+    alpha: wgpu::BlendComponent::OVER,
+};
+
+/// The depth test for `target`, which writes depth if `writes`. The pass's own state neither tests
+/// nor writes depth.
+fn depth_state(target: Target, writes: bool) -> wgpu::DepthStencilState {
     wgpu::DepthStencilState {
         format: target.depth,
-        depth_write_enabled: Some(true),
+        depth_write_enabled: Some(writes),
         depth_compare: Some(if target.reversed_z {
             wgpu::CompareFunction::Greater
         } else {
