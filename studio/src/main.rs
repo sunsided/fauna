@@ -34,6 +34,8 @@ fn main() -> Result<()> {
         height: 1000,
         msaa_samples: 4,
         depth_format: Some(wgpu::TextureFormat::Depth32Float),
+        // Keeps depth precise far out, so that leaves of far trees do not flicker.
+        reversed_z: true,
         hdr: true,
         canvas_id: Some("game".into()),
         web_css_size: true,
