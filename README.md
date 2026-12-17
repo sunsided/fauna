@@ -9,11 +9,6 @@ Trees, bushes, flowers, grass, climbers and moss from a seed, for
 |---|---|---|
 | ![Wall](docs/wall.jpg) | ![Meadow](docs/meadow.jpg) | ![Pole](docs/pole.jpg) |
 
-## Status
-
-The crate needs `Frame::cast_shadows`, which no release of game-toolkit has yet. `Cargo.toml` takes game-toolkit
-from its `main` branch on GitHub until then.
-
 ## Try it
 
 ```sh
