@@ -49,6 +49,7 @@ impl Textures {
         let size = texture_size(species, finish);
         let layers = canvases(
             species,
+            finish,
             size * if finish == Finish::Pixel {
                 PIXEL_SCALE
             } else {
@@ -95,8 +96,8 @@ const fn texture_size(species: &Species, finish: Finish) -> u32 {
     }
 }
 
-/// The layers of `species`, `size` texels wide.
-fn canvases(species: &Species, size: u32) -> Vec<Canvas> {
+/// The layers of `species` in `finish`, `size` texels wide.
+fn canvases(species: &Species, finish: Finish, size: u32) -> Vec<Canvas> {
     let key = Key::new(Seed(0xfa0a));
     let mut layers = vec![bark::paint(&species.bark, key, size)];
     match &species.habit {
@@ -120,6 +121,8 @@ fn canvases(species: &Species, size: u32) -> Vec<Canvas> {
                     variant,
                     key.child(u32::from(variant)),
                     size,
+                    // Small marks only flicker at the size of pixel art.
+                    finish == Finish::Natural,
                 ));
             }
             if matches!(habit, Habit::Flower(_)) {

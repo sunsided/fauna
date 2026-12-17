@@ -30,8 +30,8 @@ struct Placed {
     key: Key,
 }
 
-/// Paint leaf or sprig number `variant` of `species`.
-pub(super) fn leaf(species: &Species, variant: u8, key: Key, size: u32) -> Canvas {
+/// Paint leaf or sprig number `variant` of `species`, with spots, bites and dry tips if `worn`.
+pub(super) fn leaf(species: &Species, variant: u8, key: Key, size: u32, worn: bool) -> Canvas {
     let palette = &species.palette;
     let mut colors = ramp(palette.shade, palette.leaf).to_vec();
     colors.push(palette.accent);
@@ -54,12 +54,12 @@ pub(super) fn leaf(species: &Species, variant: u8, key: Key, size: u32) -> Canva
             length: 1.0,
             key,
         };
-        paint_leaf(&mut canvas, species, variant, whole);
+        paint_leaf(&mut canvas, species, variant, whole, worn);
         return canvas;
     }
 
     for placed in sprig(species, key) {
-        paint_leaf(&mut canvas, species, variant, placed);
+        paint_leaf(&mut canvas, species, variant, placed, worn);
     }
 
     canvas
@@ -96,7 +96,7 @@ fn sprig(species: &Species, key: Key) -> Vec<Placed> {
 }
 
 /// Paint one leaf, and the piece of twig below it.
-fn paint_leaf(canvas: &mut Canvas, species: &Species, variant: u8, placed: Placed) {
+fn paint_leaf(canvas: &mut Canvas, species: &Species, variant: u8, placed: Placed, worn: bool) {
     let Placed {
         base,
         dir,
@@ -113,7 +113,7 @@ fn paint_leaf(canvas: &mut Canvas, species: &Species, variant: u8, placed: Place
     let size = canvas.size;
     let edge = float(size) * length;
     let paint = LeafPaint::new(species, key);
-    let wear = Wear::new(key, width, paint.needles);
+    let wear = worn.then(|| Wear::new(key, width, paint.needles));
     let is_sprig = species.leaf.sprig > 1;
 
     let column = |x: f32| math::round((x / card + 0.5) * float(size), size - 1);
@@ -134,7 +134,10 @@ fn paint_leaf(canvas: &mut Canvas, species: &Species, variant: u8, placed: Place
             let sample = species.leaf.shape.sample(width, variant, u, v);
             let alpha = (sample.margin * edge + 0.5).clamp(0.0, 1.0);
             let texel = paint.texel(sample, alpha, v);
-            canvas.blend(x, y, wear.apply(texel, sample, Vec2::new(u, v), edge));
+            let texel = wear.as_ref().map_or(texel, |wear| {
+                wear.apply(texel, sample, Vec2::new(u, v), edge)
+            });
+            canvas.blend(x, y, texel);
         }
     }
 }

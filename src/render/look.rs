@@ -6,7 +6,7 @@ use game_toolkit::prelude::{Graphics, wgpu};
 use super::Settings;
 use crate::math::count;
 use crate::mesh::Finish;
-use crate::species::{Habit, Rgb, Species};
+use crate::species::{BarkKind, Habit, Rgb, Species};
 use crate::texture::Textures;
 
 /// The most looks to keep. The oldest unused one goes first.
@@ -30,7 +30,8 @@ struct Params {
     motion: [f32; 4],
     /// Colour of the moss, and whether this is pixel art.
     moss: [f32; 4],
-    /// Gloss, how far up moss grows, and 1 if light leaks through the shadow of its crown.
+    /// Gloss, how far up moss grows, 1 if light leaks through the shadow of its crown, and how
+    /// much fine grain near bark gets.
     surface: [f32; 4],
 }
 
@@ -57,6 +58,15 @@ impl Params {
         let [r, g, b] = linear([0.30, 0.40, 0.12]);
         let is_pixel = finish == Finish::Pixel;
         let has_crown = matches!(species.habit, Habit::Branching(_));
+        // Spines must not repeat at a smaller size.
+        let grain = match species.bark.kind {
+            BarkKind::Furrowed => 1.0,
+            BarkKind::Ringed => 0.7,
+            // Small plates on big ones would look like a net.
+            BarkKind::Scaly => 0.3,
+            BarkKind::Papery | BarkKind::Smooth => 0.4,
+            BarkKind::Spiny => 0.0,
+        };
 
         Self {
             motion: [
@@ -70,7 +80,7 @@ impl Params {
                 if is_pixel { 0.0 } else { gloss },
                 size * 0.22,
                 f32::from(u8::from(has_crown && !is_pixel)),
-                0.0,
+                if is_pixel { 0.0 } else { grain },
             ],
         }
     }

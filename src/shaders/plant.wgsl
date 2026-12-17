@@ -8,7 +8,8 @@ struct Params {
     motion: vec4<f32>,
     // Linear colour of that moss. w: 1 for pixel art.
     moss: vec4<f32>,
-    // x: how glossy leaves are; y: how far up the trunk moss grows, in metres.
+    // x: how glossy leaves are; y: how far up the trunk moss grows, in metres; z: 1 if light
+    // leaks through the shadow of the crown; w: how much fine grain near bark gets.
     surface: vec4<f32>,
 };
 
@@ -153,7 +154,14 @@ fn plant_surface(in: PlantOut, eye: vec3<f32>, is_deep: bool) -> Surface {
         uv = bark_parallax(in.uv, in.world, eye, normalize(in.normal), layer, ddx, ddy, dx, dy);
     }
     let color = textureSampleGrad(plant_color, plant_sampler, uv, layer, ddx, ddy);
-    let bump = textureSampleGrad(plant_normal, plant_sampler, uv, layer, ddx, ddy);
+    var bump = textureSampleGrad(plant_normal, plant_sampler, uv, layer, ddx, ddy);
+    if is_near_bark && params.surface.w > 0.0 {
+        // Fine grain: the bark once more, five times smaller. Its mip levels flatten it with
+        // distance. Five keeps the tile repeating; the offset keeps it off the coarse pattern.
+        let grain = textureSampleGrad(plant_normal, plant_sampler, uv * 5.0 + vec2<f32>(0.37, 0.61), layer, ddx * 5.0, ddy * 5.0);
+        let strength = params.surface.w;
+        bump = vec4<f32>(bump.xy + (grain.xy - 0.5) * strength, bump.b + (grain.b - 0.5) * 0.25 * strength, bump.a);
+    }
 
     var out: Surface;
     let smooth_normal = normalize(in.normal);
