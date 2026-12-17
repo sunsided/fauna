@@ -7,12 +7,14 @@ mod bushes;
 mod climbers;
 mod flowers;
 mod ground;
+mod mushrooms;
 mod trees;
 
 pub use bushes::{boxwood, fern, hazel};
 pub use climbers::{ivy, liana, monstera};
 pub use flowers::{daisy, lavender, poppy, sunflower, tulip};
 pub use ground::{cushion_moss, lawn, meadow, reed, sheet_moss};
+pub use mushrooms::{chanterelle, fly_agaric, porcini};
 pub use trees::{birch, oak, palm, spruce, willow};
 
 /// An sRGB colour with components from 0 to 1.
@@ -59,6 +61,35 @@ data! {
         Moss(Moss),
         /// Grass, which the GPU grows by itself.
         Grass(Grass),
+        /// Mushrooms: caps on stalks.
+        Mushroom(Mushroom),
+    }
+}
+
+data! {
+    /// A clump of mushrooms. The stalks take their look from the bark; the caps are
+    /// [`Palette::petal`] in the middle and [`Palette::petal_base`] at the rim, with spots of
+    /// [`Palette::accent`], and the gills below are [`Palette::disc`].
+    pub struct Mushroom {
+        /// Number of mushrooms in a clump.
+        pub count: u32,
+        /// Radius of the ground that the clump grows on.
+        pub spread: f32,
+        /// Height of a stalk.
+        pub height: f32,
+        /// Share by which the sizes differ between mushrooms.
+        pub size_spread: f32,
+        /// Radius of a stalk.
+        pub radius: f32,
+        /// Radius of a cap.
+        pub cap: f32,
+        /// Height of the middle of a cap over its rim, as a share of its radius. Below 0 the
+        /// cap is a funnel.
+        pub rise: f32,
+        /// How far the outer stalks lean outwards.
+        pub lean: f32,
+        /// How much of a cap has spots, from 0 to 1.
+        pub spots: f32,
     }
 }
 
@@ -461,6 +492,9 @@ impl Species {
             lawn(),
             meadow(),
             reed(),
+            fly_agaric(),
+            porcini(),
+            chanterelle(),
         ]
     }
 }

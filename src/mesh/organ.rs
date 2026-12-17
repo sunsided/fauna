@@ -1,17 +1,23 @@
-//! Cards for leaves and petals, and the middle of flowers.
+//! Cards for leaves and petals, the middle of flowers, and the caps of mushrooms.
 
 use glam::Vec3;
 
 use super::{Detail, Frame, KIND_LEAF, PlantMesh, Vertex, card, pack_normal, pack_uv, phase};
 use crate::math::{self, TAU, count, float, index};
 use crate::skeleton::{Organ, OrganKind, Skeleton};
-use crate::species::{Species, Wind};
+use crate::species::{Habit, Species, Wind};
 use crate::texture;
 
 /// Number of triangles of an organ in a plant with `total` organs.
 pub(super) const fn triangles(kind: OrganKind, detail: &Detail, total: u32) -> u32 {
-    if let OrganKind::Disc = kind {
-        return disc_sides(detail);
+    match kind {
+        OrganKind::Disc => return disc_sides(detail),
+        OrganKind::Cap => {
+            let (sides, rings) = cap_grid(detail);
+            // A fan at the top, bands down to the rim, and one band of gills below.
+            return sides * (2 * rings + 3);
+        }
+        OrganKind::Leaf | OrganKind::Petal => {}
     }
     let (rows, columns) = card(kind, detail, total);
 
@@ -21,6 +27,11 @@ pub(super) const fn triangles(kind: OrganKind, detail: &Detail, total: u32) -> u
 /// Number of sides of the middle of a flower.
 const fn disc_sides(detail: &Detail) -> u32 {
     if detail.curved { 14 } else { 6 }
+}
+
+/// Sides around a mushroom cap, and rings from its top to its rim.
+const fn cap_grid(detail: &Detail) -> (u32, u32) {
+    if detail.curved { (16, 4) } else { (7, 1) }
 }
 
 /// How a card is shaped.
@@ -54,7 +65,7 @@ impl Shape {
                 flutter,
             },
             // Petals curve in like a spoon.
-            OrganKind::Petal | OrganKind::Disc => Self {
+            OrganKind::Petal | OrganKind::Disc | OrganKind::Cap => Self {
                 fold: 0.22 * curve,
                 droop: -0.16 * curve,
                 stalk: 0.0,
@@ -79,6 +90,14 @@ pub(super) fn build(
         let phase = skeleton.stems.get(index(organ.stem)).map_or(0, phase);
         if organ.kind == OrganKind::Disc {
             add_disc(mesh, organ, frame, disc_sides(detail));
+            continue;
+        }
+        if organ.kind == OrganKind::Cap {
+            let rise = match &species.habit {
+                Habit::Mushroom(growth) if growth.rise.is_finite() => growth.rise.clamp(-1.0, 2.0),
+                _ => 0.4,
+            };
+            add_cap(mesh, organ, rise, cap_grid(detail));
             continue;
         }
 
@@ -117,7 +136,7 @@ fn add_card(
     let across = organ.dir.cross(organ.normal);
     let layer = match organ.kind {
         OrganKind::Leaf => texture::LEAF + organ.variant.min(3),
-        OrganKind::Petal | OrganKind::Disc => texture::PETAL,
+        OrganKind::Petal | OrganKind::Disc | OrganKind::Cap => texture::PETAL,
     };
     let sway = math::unorm8(frame.sway(organ.pos));
     for row in 0..rows {
@@ -195,5 +214,90 @@ fn add_disc(mesh: &mut PlantMesh, organ: &Organ, frame: &Frame, sides: u32) {
     for k in 0..sides {
         mesh.indices
             .extend([first, first + 1 + k, first + 1 + (k + 1) % sides]);
+    }
+}
+
+/// Add the cap of a mushroom: a dome, or a funnel if `rise` is below 0, on a ring of gills.
+fn add_cap(mesh: &mut PlantMesh, organ: &Organ, rise: f32, (sides, rings): (u32, u32)) {
+    let (axis, radius) = (organ.dir, organ.length);
+    // How thick the cap is at its rim, and how high its top is over that.
+    let (thick, high) = (radius * 0.06, radius * rise);
+
+    // The top, from the middle out to the rim: the height falls with the square of the radius.
+    let top = mesh.next();
+    for j in 0..=rings {
+        let t = float(j + 1) / float(rings + 1);
+        for k in 0..=sides {
+            let (out, u) = around(organ, k, sides);
+            let normal = out * (2.0 * high * t) + axis * radius;
+            let y = thick + high * (1.0 - t * t);
+            let at = [radius * t, y];
+            mesh.vertices
+                .push(cap_vertex(organ, (out, at, normal), [u, t], texture::CAP));
+        }
+    }
+    let middle = mesh.next();
+    let apex = (Vec3::ZERO, [0.0, thick + high], axis);
+    mesh.vertices
+        .push(cap_vertex(organ, apex, [0.0, 0.0], texture::CAP));
+    for k in 0..sides {
+        mesh.indices.extend([middle, top + k, top + k + 1]);
+    }
+    let row = sides + 1;
+    for j in 0..rings {
+        let (a, b) = (top + j * row, top + (j + 1) * row);
+        for k in 0..sides {
+            mesh.quad([a + k, a + k + 1, b + k + 1, b + k]);
+        }
+    }
+
+    add_gills(mesh, organ, thick + high.max(0.0) * 0.45, sides);
+}
+
+/// Add the gills of a cap, from the rim in and up to `inner` under the cap, facing down, so that
+/// they hide behind the rim from the side.
+fn add_gills(mesh: &mut PlantMesh, organ: &Organ, inner: f32, sides: u32) {
+    let rim = mesh.next();
+    for (r, y, v) in [(organ.length, 0.0, 1.0), (organ.length * 0.22, inner, 0.0)] {
+        for k in 0..=sides {
+            let (out, u) = around(organ, k, sides);
+            let normal = -organ.dir + out * 0.2;
+            mesh.vertices.push(cap_vertex(
+                organ,
+                (out, [r, y], normal),
+                [u, v],
+                texture::GILLS,
+            ));
+        }
+    }
+    let row = sides + 1;
+    for k in 0..sides {
+        mesh.quad([rim + k + 1, rim + k, rim + row + k, rim + row + k + 1]);
+    }
+}
+
+/// The direction out from the axis of a cap at side `k` of `sides`, and the texture coordinate
+/// around it there.
+fn around(organ: &Organ, k: u32, sides: u32) -> (Vec3, f32) {
+    let t = float(k) / float(sides);
+    let (s, c) = math::sin_cos(t * TAU);
+    let other = organ.dir.cross(organ.normal);
+
+    (organ.normal * c + other * s, t * 2.0)
+}
+
+/// A corner of a cap: `r` out along `out` and `y` up its axis, facing `normal`.
+fn cap_vertex(
+    organ: &Organ,
+    (out, [r, y], normal): (Vec3, [f32; 2], Vec3),
+    [u, v]: [f32; 2],
+    layer: u8,
+) -> Vertex {
+    Vertex {
+        pos: (organ.pos + out * r + organ.dir * y).to_array(),
+        normal: pack_normal(normal.normalize_or(organ.dir), KIND_LEAF),
+        uv: pack_uv(u, v),
+        wind: [0; 4],
+        tint: [math::unorm8(organ.tint), 255, layer, 0],
     }
 }

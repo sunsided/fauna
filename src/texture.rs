@@ -3,6 +3,7 @@
 mod bark;
 mod canvas;
 mod foliage;
+mod mushroom;
 
 use crate::math::{self, float, index};
 use crate::mesh::Finish;
@@ -18,6 +19,10 @@ pub const LEAF: u8 = 1;
 pub const PETAL: u8 = 5;
 /// The layer with the middle of a flower.
 pub const DISC: u8 = 6;
+/// The layer with the top of a mushroom's cap.
+pub const CAP: u8 = 1;
+/// The layer with the gills under a mushroom's cap.
+pub const GILLS: u8 = 2;
 
 /// How much larger than the result a texture for [`Finish::Pixel`] is painted.
 const PIXEL_SCALE: u32 = 4;
@@ -95,6 +100,10 @@ fn canvases(species: &Species, size: u32) -> Vec<Canvas> {
     let key = Key::new(Seed(0xfa0a));
     let mut layers = vec![bark::paint(&species.bark, key, size)];
     match &species.habit {
+        Habit::Mushroom(growth) => {
+            layers.push(mushroom::cap(&species.palette, growth, key, size));
+            layers.push(mushroom::gills(&species.palette, key, size));
+        }
         Habit::Moss(_) | Habit::Grass(_) => {
             // The strands, once more to get a second layer.
             layers[0] = bark::moss(&species.palette, key, size);

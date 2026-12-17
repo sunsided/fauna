@@ -34,6 +34,8 @@ enum Pose {
     Patch,
     /// A tuft of blades in the given colours.
     Blades(Color32, Color32),
+    /// The top of a mushroom's cap.
+    Cap,
 }
 
 impl Specimen {
@@ -66,6 +68,7 @@ impl Specimen {
                 Head::Spike { .. } => Pose::Spike,
             },
             Habit::Moss(_) => Pose::Patch,
+            Habit::Mushroom(_) => Pose::Cap,
             Habit::Grass(_) => Pose::Blades(leaf, shade),
             Habit::Branching(_) | Habit::Climber(_) => Pose::Leaf,
         };
@@ -118,6 +121,7 @@ impl Specimen {
             }
             Pose::Spike => self.spike(ui, rect),
             Pose::Patch => patch(ui, rect, &self.layers[0]),
+            Pose::Cap => patch(ui, rect, &self.layers[usize::from(texture::CAP)]),
             Pose::Blades(leaf, shade) => blades(ui, rect, [leaf, shade]),
         }
     }

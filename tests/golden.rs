@@ -7,7 +7,7 @@ use glam::Vec3;
 
 /// The hashes of all presets for seed 42. If this fails on purpose, raise `GENERATION_VERSION` and
 /// copy the new numbers from the message.
-const GOLDEN: [(&str, u64); 18] = [
+const GOLDEN: [(&str, u64); 21] = [
     ("Oak", 0xac01_42c0_ee98_28ee),
     ("Birch", 0x9ab6_4862_4fb9_4423),
     ("Spruce", 0x6452_c8c5_3f02_69ad),
@@ -26,6 +26,9 @@ const GOLDEN: [(&str, u64); 18] = [
     ("Liana", 0xb61f_63fd_6e82_a8e0),
     ("Sheet moss", 0x7e01_1bf2_26a9_fc72),
     ("Cushion moss", 0x093b_d334_c023_b885),
+    ("Fly agaric", 0xcb19_532a_4d39_05b2),
+    ("Porcini", 0x3881_a3e7_2475_c819),
+    ("Chanterelle", 0x7a49_c71c_a698_741e),
 ];
 
 /// FNV-1a over 32-bit words.
@@ -107,6 +110,10 @@ fn skeletons_are_finite_for_any_settings() {
                 }
                 Habit::Climber(c) => {
                     (c.length, c.internode, c.leaf_size, c.climb) = (value, value, value, value);
+                }
+                Habit::Mushroom(m) => {
+                    (m.height, m.radius, m.cap, m.lean) = (value, value, value, value);
+                    (m.spread, m.size_spread, m.rise) = (value, value, value);
                 }
                 Habit::Moss(_) | Habit::Grass(_) => continue,
             }
@@ -196,5 +203,5 @@ fn lands_are_the_same() {
     assert!(land.update(&mut ledger, Vec3::new(10.0, 2.0, -5.0), &ground));
     let words: Vec<u32> = ledger.words.into_values().flatten().collect();
     let found = (words.len(), ledger.lawns, hash(words.into_iter()));
-    assert_eq!(found, (62_442, 374, 0x60eb_c73d_7f46_1acd));
+    assert_eq!(found, (67_740, 374, 0x5958_def4_8692_b6a4));
 }

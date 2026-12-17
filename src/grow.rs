@@ -3,6 +3,7 @@
 mod branch;
 mod climb;
 mod flower;
+mod mushroom;
 
 use glam::Vec3;
 
@@ -39,6 +40,7 @@ pub fn grow(species: &Species, seed: Seed, host: Option<&Host<'_>>) -> Skeleton 
             };
             climb::grow(growth, &species.leaf, key, host.unwrap_or(&flat))
         }
+        Habit::Mushroom(growth) => mushroom::grow(growth, key),
         Habit::Moss(_) | Habit::Grass(_) => Skeleton::default(),
     };
     skeleton.settle_importance();

@@ -4,7 +4,7 @@ use egui::Ui;
 use fauna::Species;
 use fauna::species::{
     Bark, BarkKind, Branching, Climber, Crown, Flower, Foliage, Grass, Habit, Head, Leaf,
-    LeafShape, Level, Moss, Wind,
+    LeafShape, Level, Moss, Mushroom, Wind,
 };
 use game_toolkit::prelude::egui;
 
@@ -18,14 +18,20 @@ pub fn show(ui: &mut Ui, species: &mut Species) {
         Habit::Climber(growth) => climber(ui, growth),
         Habit::Moss(growth) => moss(ui, growth),
         Habit::Grass(growth) => grass(ui, growth),
+        Habit::Mushroom(growth) => mushroom(ui, growth),
     }
-    let has_leaves = !matches!(species.habit, Habit::Moss(_) | Habit::Grass(_));
+    let has_leaves = !matches!(
+        species.habit,
+        Habit::Moss(_) | Habit::Grass(_) | Habit::Mushroom(_)
+    );
     if has_leaves {
         leaf(ui, &mut species.leaf);
+    }
+    if has_leaves || matches!(species.habit, Habit::Mushroom(_)) {
         bark(ui, &mut species.bark);
     }
     colors(ui, species);
-    if !matches!(species.habit, Habit::Moss(_)) {
+    if !matches!(species.habit, Habit::Moss(_) | Habit::Mushroom(_)) {
         wind(ui, &mut species.wind, has_leaves);
     }
 }
@@ -356,10 +362,49 @@ fn bark(ui: &mut Ui, bark: &mut Bark) {
     slider(ui, "Moss", &mut bark.moss, [0.0, 1.0], Unit::Share);
 }
 
+/// Mushrooms.
+fn mushroom(ui: &mut Ui, growth: &mut Mushroom) {
+    heading(ui, "Shape");
+    count(ui, "Mushrooms", &mut growth.count, [1, 30]);
+    slider(ui, "Clump", &mut growth.spread, [0.0, 0.6], Unit::Length);
+    slider(ui, "Height", &mut growth.height, [0.01, 0.4], Unit::Length);
+    slider(
+        ui,
+        "Size differences",
+        &mut growth.size_spread,
+        [0.0, 0.8],
+        Unit::Share,
+    );
+    slider(
+        ui,
+        "Stalk radius",
+        &mut growth.radius,
+        [0.002, 0.05],
+        Unit::Length,
+    );
+    slider(
+        ui,
+        "Cap radius",
+        &mut growth.cap,
+        [0.005, 0.2],
+        Unit::Length,
+    );
+    slider(ui, "Cap height", &mut growth.rise, [-0.8, 1.5], Unit::Share);
+    slider(ui, "Lean", &mut growth.lean, [0.0, 45.0], Unit::Angle);
+    slider(ui, "Spots", &mut growth.spots, [0.0, 1.0], Unit::Share);
+}
+
 /// The colours.
 fn colors(ui: &mut Ui, species: &mut Species) {
     heading(ui, "Colours");
     let palette = &mut species.palette;
+    if matches!(species.habit, Habit::Mushroom(_)) {
+        color(ui, "Cap", &mut palette.petal);
+        color(ui, "Rim of the cap", &mut palette.petal_base);
+        color(ui, "Spots", &mut palette.accent);
+        color(ui, "Gills", &mut palette.disc);
+        return;
+    }
     color(ui, "Leaves in the light", &mut palette.leaf);
     color(ui, "Leaves in the shade", &mut palette.shade);
     color(ui, "Turning leaves", &mut palette.accent);

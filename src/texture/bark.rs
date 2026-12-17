@@ -6,7 +6,7 @@ use crate::seed::{Key, Purpose};
 use crate::species::{Bark, BarkKind, Palette};
 
 /// Smooth noise from 0 to 1 that repeats after 1 in both directions, with `nx` by `ny` blobs.
-fn noise(key: Key, x: f32, y: f32, [nx, ny]: [u32; 2]) -> f32 {
+pub(super) fn noise(key: Key, x: f32, y: f32, [nx, ny]: [u32; 2]) -> f32 {
     let split = |at: f32, n: u32| {
         let at = at.rem_euclid(1.0) * float(n);
         let cell = math::round(at - 0.5, n - 1);
@@ -22,7 +22,7 @@ fn noise(key: Key, x: f32, y: f32, [nx, ny]: [u32; 2]) -> f32 {
 }
 
 /// Three layers of [`noise`], each twice as fine as the one before.
-fn fractal(key: Key, x: f32, y: f32, [nx, ny]: [u32; 2]) -> f32 {
+pub(super) fn fractal(key: Key, x: f32, y: f32, [nx, ny]: [u32; 2]) -> f32 {
     let layer = |i: u32| noise(key.child(1000 + i), x, y, [nx << i, ny << i]);
 
     layer(0) * 0.57 + layer(1) * 0.29 + layer(2) * 0.14
@@ -30,7 +30,7 @@ fn fractal(key: Key, x: f32, y: f32, [nx, ny]: [u32; 2]) -> f32 {
 
 /// The distances to the two nearest of `nx` by `ny` scattered points, in cells. The pattern
 /// repeats (Worley 1996).
-fn plates(key: Key, x: f32, y: f32, [nx, ny]: [u32; 2]) -> [f32; 2] {
+pub(super) fn plates(key: Key, x: f32, y: f32, [nx, ny]: [u32; 2]) -> [f32; 2] {
     let (px, py) = (x * float(nx), y * float(ny));
     let cell = |at: f32, n: u32| math::round(at - 0.5, n - 1);
     let (cx, cy) = (cell(px, nx), cell(py, ny));

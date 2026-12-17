@@ -68,6 +68,8 @@ pub enum OrganKind {
     Petal,
     /// The middle of a flower head.
     Disc,
+    /// The cap of a mushroom, round [`Organ::dir`] with [`Organ::length`] as its radius.
+    Cap,
 }
 
 /// A flat part on a stem.

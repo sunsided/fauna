@@ -38,7 +38,7 @@ const fn stand(species: Species, density: f32, clumping: f32) -> Stand {
     }
 }
 
-/// Oaks and birches with bushes and ferns below.
+/// Oaks and birches with bushes, ferns and mushrooms below.
 #[must_use]
 pub fn woodland() -> Biome {
     Biome {
@@ -48,12 +48,14 @@ pub fn woodland() -> Biome {
             stand(species::birch(), 90.0, 0.8),
             stand(species::hazel(), 90.0, 0.7),
             stand(species::fern(), 900.0, 0.8),
+            stand(species::fly_agaric(), 150.0, 0.9),
+            stand(species::porcini(), 150.0, 0.9),
         ],
         grass: Some(species::lawn()),
     }
 }
 
-/// Spruces close to each other.
+/// Spruces close to each other, with mushrooms between them.
 #[must_use]
 pub fn taiga() -> Biome {
     Biome {
@@ -62,6 +64,8 @@ pub fn taiga() -> Biome {
             stand(species::spruce(), 330.0, 0.5),
             stand(species::birch(), 25.0, 0.9),
             stand(species::fern(), 500.0, 0.8),
+            stand(species::porcini(), 150.0, 0.9),
+            stand(species::chanterelle(), 250.0, 0.9),
         ],
         grass: Some(species::lawn()),
     }

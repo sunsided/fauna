@@ -43,6 +43,8 @@ impl Params {
             Habit::Flower(growth) => (growth.height, 0.03),
             // Ivy and Monstera have waxy leaves.
             Habit::Climber(growth) => (growth.leaf_size * 3.0, 0.12),
+            // Caps shine a little.
+            Habit::Mushroom(growth) => (growth.height, 0.08),
             Habit::Moss(_) | Habit::Grass(_) => (0.0, 0.0),
         };
         let size = if height.is_finite() {

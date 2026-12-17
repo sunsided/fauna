@@ -193,7 +193,7 @@ impl Stage {
                 (self.center, self.size) = (Vec3::Y * growth.height * 0.4, 1.2 + growth.height);
                 return;
             }
-            Habit::Branching(_) | Habit::Flower(_) => {
+            Habit::Branching(_) | Habit::Flower(_) | Habit::Mushroom(_) => {
                 let id = self.plants.add_species(gfx, &request.species, &[seed]);
                 self.plants.place(
                     id,
