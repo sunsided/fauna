@@ -146,6 +146,11 @@ fn plant_surface(in: PlantOut) -> Surface {
     } else {
         out.alpha = 1.0;
         out.glow = 0.0;
+        // Furrows are darker and ridges lighter, so that bark shows its relief in the shade too.
+        // Around 1 on average, so that distant bark, where the height evens out, stays as bright.
+        let cavity = select(1.0 + 0.7 * (bump.b - 0.5), 1.0, is_pixel);
+        out.color *= cavity;
+        out.sky *= cavity;
         let low = 1.0 - smoothstep(0.0, max(params.surface.y, 0.01), in.height);
         let cover = smoothstep(0.35, 0.8, 0.45 * out.normal.y + 0.55 * low + 0.35 * (1.0 - bump.b) + 0.12 * smooth_normal.z);
         out.color = mix(out.color, params.moss.rgb * (0.6 + 0.6 * bump.b), cover * params.motion.w);
