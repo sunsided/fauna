@@ -29,7 +29,8 @@ struct Baked {
 
 @fragment
 fn fs_bake(in: PlantOut) -> Baked {
-    let s = plant_surface(in);
+    // Impostors are seen from afar, where furrows are flat.
+    let s = plant_surface(in, vec3<f32>(0.0), false);
     if s.alpha < 0.5 {
         discard;
     }

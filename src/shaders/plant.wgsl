@@ -109,11 +109,51 @@ struct Surface {
     gloss: f32,
 };
 
-fn plant_surface(in: PlantOut) -> Surface {
+// How deep the furrows of bark look, in metres.
+const FURROWS: f32 = 0.004;
+
+// `uv` moved to where the eye meets the bark's height map, so that furrows look deep: parallax
+// mapping with offset limiting (Kaneko et al. 2001, Welsh 2004), in two steps. The surface
+// directions come from how the texture lies on screen, as in `bend_normal`.
+fn bark_parallax(uv: vec2<f32>, world: vec3<f32>, eye: vec3<f32>, n: vec3<f32>, layer: i32, ddx: vec2<f32>, ddy: vec2<f32>, dx: vec3<f32>, dy: vec3<f32>) -> vec2<f32> {
+    let a = cross(dy, n);
+    let b = cross(n, dx);
+    let det = dot(dx, a);
+    if abs(det) < 1e-12 {
+        return uv;
+    }
+    // How u and v change along the surface, per metre.
+    let along_u = (a * ddx.x + b * ddy.x) / det;
+    let along_v = (a * ddx.y + b * ddy.y) / det;
+    let view = normalize(eye - world);
+    let facing = max(dot(view, n), 0.3);
+    // Where a point one metre deep shows on the surface, as a change of uv.
+    let away = -(view - n * dot(view, n)) / facing;
+    let per_depth = vec2<f32>(dot(along_u, away), dot(along_v, away));
+    var at = uv;
+    for (var i = 0; i < 2; i++) {
+        let height = textureSampleGrad(plant_normal, plant_sampler, at, layer, ddx, ddy).b;
+        at = uv + per_depth * FURROWS * (1.0 - height);
+    }
+    return at;
+}
+
+// The surface at a pixel seen from `eye`. Bark near it gets deep furrows if `is_deep`.
+fn plant_surface(in: PlantOut, eye: vec3<f32>, is_deep: bool) -> Surface {
     let layer = i32(in.what.x);
-    let color = textureSample(plant_color, plant_sampler, in.uv, layer);
-    let bump = textureSample(plant_normal, plant_sampler, in.uv, layer);
     let is_pixel = params.moss.w > 0.5;
+    // Browsers want derivatives outside of all branches.
+    let ddx = dpdx(in.uv);
+    let ddy = dpdy(in.uv);
+    let dx = dpdx(in.world);
+    let dy = dpdy(in.world);
+    let is_near_bark = is_deep && abs(in.what.y) < 0.5 && in.what.w < 0.5 && !is_pixel;
+    var uv = in.uv;
+    if is_near_bark {
+        uv = bark_parallax(in.uv, in.world, eye, normalize(in.normal), layer, ddx, ddy, dx, dy);
+    }
+    let color = textureSampleGrad(plant_color, plant_sampler, uv, layer, ddx, ddy);
+    let bump = textureSampleGrad(plant_normal, plant_sampler, uv, layer, ddx, ddy);
 
     var out: Surface;
     let smooth_normal = normalize(in.normal);
@@ -160,7 +200,7 @@ fn plant_surface(in: PlantOut) -> Surface {
 
 @fragment
 fn fs_plant(in: PlantOut) -> @location(0) vec4<f32> {
-    let s = plant_surface(in);
+    let s = plant_surface(in, scene.eye_time.xyz, true);
     if faded(in.clip.xy, in.what.z) || s.alpha <= 0.0 {
         discard;
     }
