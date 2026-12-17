@@ -88,6 +88,44 @@ impl Daylight {
         air.table.at(0.0, sun.y) * self.brightness()
     }
 
+    /// The light from the sun and from the whole sky, each against the same light with the sun
+    /// 60° up: 1 in brightness there, less when it is lower. Scale the strengths of a scene's
+    /// lights by them, so that it keeps its look at that height and reddens towards evening.
+    #[must_use]
+    pub fn light(&self) -> Light {
+        let reference = Self {
+            sun: Vec3::new(0.5, 0.866_025_4, 0.0),
+            ..*self
+        };
+        let brightness = |c: Vec3| c.dot(LUMINANCE).max(1e-9);
+        Light {
+            sun: self.sun_light() / brightness(reference.sun_light()),
+            sky: self.sky_light() / brightness(reference.sky_light()),
+        }
+    }
+
+    /// The light the whole sky sheds on ground that faces up: its colour, weighted by how
+    /// steeply it falls.
+    #[must_use]
+    pub fn sky_light(&self) -> Vec3 {
+        let (width, height) = (16, 16);
+        let view = self.sky_view(width, height);
+        let mut sum = Vec3::ZERO;
+        let mut weights = 0.0;
+        for (row, texels) in (0..height).zip(view.chunks(math::index(width))) {
+            let v = (float(row) + 0.5) / float(height);
+            let up = v * v * std::f32::consts::FRAC_PI_2;
+            let (sin_up, cos_up) = math::sin_cos(up);
+            // Rows are closer together near the horizon: up = v² π/2.
+            let weight = sin_up * cos_up * v;
+            for t in texels {
+                sum += Vec3::new(t[0], t[1], t[2]) * weight;
+                weights += weight;
+            }
+        }
+        sum / weights
+    }
+
     /// The colour of the horizon, averaged all the way round: the colour of distant things.
     #[must_use]
     pub fn horizon(&self) -> Vec3 {
@@ -113,6 +151,18 @@ impl Daylight {
         if self.night { NIGHT_GLOW } else { Vec3::ZERO }
     }
 }
+
+/// Light from the sun and from the sky, as [`Daylight::light`] gives it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Light {
+    /// The light of the sun, linear.
+    pub sun: Vec3,
+    /// The light of the sky, linear.
+    pub sky: Vec3,
+}
+
+/// How bright red, green and blue look (Rec. 709).
+const LUMINANCE: Vec3 = Vec3::new(0.2126, 0.7152, 0.0722);
 
 /// The place of `look` in [`Daylight::sky_view`], both from 0 to 1, with the sun towards `sun`.
 /// Directions below the horizon get the horizon. Mirrored in `atmosphere.wgsl`.
@@ -348,6 +398,33 @@ mod tests {
             ..NOON
         };
         assert_eq!(below.sun_light(), Vec3::ZERO);
+    }
+
+    #[test]
+    fn light_is_one_with_the_sun_high_and_redder_and_weaker_low() {
+        let high = Daylight {
+            sun: Vec3::new(0.5, 0.866_025_4, 0.0),
+            ..NOON
+        };
+        let light = high.light();
+        assert!((light.sun.dot(LUMINANCE) - 1.0).abs() < 1e-3, "{light:?}");
+        assert!((light.sky.dot(LUMINANCE) - 1.0).abs() < 1e-3, "{light:?}");
+        // The sky's light is bluer than the sun's.
+        assert!(
+            light.sky.z / light.sky.x > light.sun.z / light.sun.x,
+            "{light:?}"
+        );
+        let low = Daylight {
+            sun: Vec3::new(1.0, 0.08, 0.0).normalize(),
+            ..NOON
+        }
+        .light();
+        assert!(low.sun.dot(LUMINANCE) < 0.7, "{low:?}");
+        assert!(
+            low.sun.x / low.sun.z > light.sun.x / light.sun.z * 2.0,
+            "{low:?}"
+        );
+        assert!(low.sky.dot(LUMINANCE) < 1.0, "{low:?}");
     }
 
     #[test]

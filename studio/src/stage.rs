@@ -540,6 +540,10 @@ impl Stage {
                 night: sky.night,
             };
             self.atmosphere.update(gfx, daylight, fog);
+            // The moon keeps its colours: the sky model's night is a stand-in.
+            if !sky.night {
+                self.atmosphere.light_scene(&mut gfx.lights);
+            }
         }
     }
 

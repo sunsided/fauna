@@ -10,13 +10,13 @@ use std::rc::Rc;
 
 use bytemuck::{Pod, Zeroable};
 use game_toolkit::prelude::{
-    Camera, Color, Fog, Frame, Graphics, HDR_FORMAT, PostEffect, PostEffectId, PostPass, PostStage,
-    transform, wgpu,
+    Camera, Color, Fog, Frame, Graphics, HDR_FORMAT, Lights, PostEffect, PostEffectId, PostPass,
+    PostStage, transform, wgpu,
 };
 use glam::Vec3;
 
 use crate::math::{self, count};
-use crate::sky::Daylight;
+use crate::sky::{Daylight, Light};
 
 /// The shader.
 const WGSL: &str = include_str!("../shaders/atmosphere.wgsl");
@@ -64,6 +64,8 @@ pub struct Atmosphere {
     horizon: Vec3,
     /// The light of the sun, linear.
     sun_light: Vec3,
+    /// The light of the sun and the sky against a sun 60° up.
+    light: Light,
 }
 
 impl Atmosphere {
@@ -112,6 +114,10 @@ impl Atmosphere {
             shown: None,
             horizon: Vec3::ZERO,
             sun_light: Vec3::ZERO,
+            light: Light {
+                sun: Vec3::ONE,
+                sky: Vec3::ONE,
+            },
         }
     }
 
@@ -182,6 +188,20 @@ impl Atmosphere {
         self.sun_light
     }
 
+    /// Colour the sun and the ambient light of `lights` like the sky, and scale their strengths
+    /// by how bright they are against a sun 60° up (see [`Daylight::light`]). Set `lights` for
+    /// that height first; call it after [`Self::update`].
+    pub fn light_scene(&self, lights: &mut Lights) {
+        if let Some(sun) = lights.directional.as_mut() {
+            let (color, strength) = split(self.light.sun);
+            sun.color = color;
+            sun.intensity *= strength;
+        }
+        let (color, strength) = split(self.light.sky);
+        lights.ambient = color;
+        lights.ambient_intensity *= strength;
+    }
+
     /// The colour of the horizon, linear: the colour of distant things.
     #[must_use]
     pub fn horizon(&self) -> Vec3 {
@@ -208,6 +228,7 @@ impl Atmosphere {
         );
         self.horizon = daylight.horizon();
         self.sun_light = daylight.sun_light();
+        self.light = daylight.light();
         self.shown = Some(daylight);
     }
 }
@@ -456,6 +477,16 @@ fn full_screen(
         multiview_mask: None,
         cache: None,
     })
+}
+
+/// A linear light as an sRGB colour whose brightest channel is 1, and a strength.
+fn split(light: Vec3) -> (Color, f32) {
+    let strength = light.max_element();
+    if strength <= 0.0 {
+        return (Color::rgb(0.0, 0.0, 0.0), 0.0);
+    }
+    let [r, g, b] = (light / strength).to_array().map(srgb);
+    (Color::rgb(r, g, b), strength)
 }
 
 /// A linear colour channel in sRGB.

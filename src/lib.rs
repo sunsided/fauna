@@ -41,7 +41,7 @@ pub use render::{
 };
 pub use seed::{GENERATION_VERSION, Seed};
 pub use skeleton::{Organ, OrganKind, Skeleton, Stem, StemPoint};
-pub use sky::Daylight;
+pub use sky::{Daylight, Light};
 pub use species::Species;
 pub use surface::{Hit, Host, Surface};
 pub use texture::Textures;
