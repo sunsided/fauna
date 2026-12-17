@@ -169,10 +169,9 @@ impl Detail {
 
     /// The numbers of the stems to show.
     fn kept_stems(&self, skeleton: &Skeleton) -> Vec<u32> {
-        /// A plant with this few stems keeps them all: each is a large part of its shape.
-        const FEW: usize = 6;
         let mut order: Vec<_> = (0..count(skeleton.stems.len())).collect();
-        if self.stems >= 1.0 || order.len() <= FEW {
+        // A cactus has few stems, each a large part of its shape: it keeps them all.
+        if self.stems >= 1.0 || skeleton.ribs.is_some() {
             return order;
         }
 
