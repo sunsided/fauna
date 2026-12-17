@@ -9,6 +9,7 @@ use super::{Instance, Placement, Settings, variant_of};
 use crate::horizon::Horizon;
 use crate::lod::{self, BAND, SHOWN, SMALLEST, SWITCH, SWITCH_MESH};
 use crate::math::{self, count, float};
+use crate::mesh::LEVELS;
 
 /// The share of the reach of a species over which its plants appear.
 const EDGE: f32 = 0.12;
@@ -403,9 +404,11 @@ impl Shown {
         for (level, fade) in shown {
             let (level, fade) = match blend {
                 Blend::Dither => (level, if fade > 0.0 { fade.min(presence) } else { fade }),
-                // Of two, the one with more pixels.
+                // Of two, the one with more pixels; but a mesh casts as a mesh, as an impostor would
+                // not shade the mesh's own leaves, and it would look much lighter.
                 Blend::Shadow if fade >= 0.5 || (-0.5..0.0).contains(&fade) => {
-                    ((level + 1).min(last), 1.0)
+                    let coarser = if level < LEVELS { LEVELS - 1 } else { last };
+                    ((level + 1).min(coarser), 1.0)
                 }
                 Blend::Shadow => continue,
             };
