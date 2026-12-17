@@ -14,7 +14,7 @@ use egui::{
 use fauna::render::Settings;
 use fauna::seed::Key;
 use fauna::species::Habit;
-use fauna::{Finish, Seed, Species, Stats};
+use fauna::{Finish, Quality, Seed, Species, Stats};
 use game_toolkit::prelude::egui;
 
 use crate::stage::Scene;
@@ -49,6 +49,8 @@ pub struct Controls {
     pub haze: f32,
     /// Moonlight in the place of the sun.
     pub night: bool,
+    /// How much the plants may cost.
+    pub quality: Quality,
 }
 
 /// What the panels show.
@@ -462,6 +464,15 @@ fn weather(ui: &mut Ui, controls: &mut Controls, settings: &mut Settings) {
         [0.0, 1.0],
         Unit::Share,
     );
+    let chosen = Quality::ALL
+        .iter()
+        .position(|&q| q == controls.quality)
+        .unwrap_or_default();
+    let quality = Quality::ALL[choice(ui, &["Low", "Medium", "High", "Ultra"], chosen)];
+    if quality != controls.quality {
+        controls.quality = quality;
+        settings.set_quality(quality);
+    }
     slider(ui, "Detail", &mut settings.detail, [0.25, 2.0], Unit::Share);
     // In thousands, as the slider counts in `u32`.
     let mut thousands = u32::try_from(settings.triangles / 1000).unwrap_or(u32::MAX);

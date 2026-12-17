@@ -89,15 +89,53 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self {
+        let mut settings = Self {
             wind: Breeze::default(),
             detail: 1.0,
-            triangles: 2_000_000,
-            shadow_reach: 100.0,
+            triangles: 0,
+            shadow_reach: 0.0,
             level: None,
             show_levels: false,
-        }
+        };
+        settings.set_quality(Quality::default());
+
+        settings
     }
+}
+
+impl Settings {
+    /// Set what costs time on the GPU to the values of `quality`. Wind and the shown levels stay.
+    pub fn set_quality(&mut self, quality: Quality) {
+        let (detail, triangles, shadow_reach) = match quality {
+            Quality::Low => (0.5, 250_000, 30.0),
+            Quality::Medium => (0.75, 800_000, 60.0),
+            Quality::High => (1.0, 2_000_000, 100.0),
+            Quality::Ultra => (1.5, 4_000_000, 160.0),
+        };
+        self.detail = detail;
+        self.triangles = triangles;
+        self.shadow_reach = shadow_reach;
+    }
+}
+
+/// How much the plants may cost: from integrated graphics to a desktop card. `High` is for a
+/// mid-range desktop card at 1080p and 60 frames per second.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Quality {
+    /// For integrated graphics and the browser.
+    Low,
+    /// For good integrated graphics.
+    Medium,
+    /// For a mid-range desktop card.
+    #[default]
+    High,
+    /// For a fast desktop card.
+    Ultra,
+}
+
+impl Quality {
+    /// All of them, the cheapest first.
+    pub const ALL: [Self; 4] = [Self::Low, Self::Medium, Self::High, Self::Ultra];
 }
 
 /// What the last [`Plants::prepare`] chose to draw.

@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use fauna::{Finish, Species};
+use fauna::{Finish, Quality, Species};
 use game_toolkit::prelude::{Result, anyhow};
 
 use crate::stage::Scene;
@@ -44,6 +44,8 @@ pub struct Args {
     pub night: bool,
     /// Save a picture there, and quit.
     pub screenshot: Option<PathBuf>,
+    /// How much the plants may cost.
+    pub quality: Quality,
 }
 
 impl Default for Args {
@@ -66,6 +68,7 @@ impl Default for Args {
             haze: 1.0,
             night: false,
             screenshot: None,
+            quality: Quality::default(),
         }
     }
 }
@@ -101,12 +104,21 @@ impl Args {
                 "--haze" => parsed.haze = value()?.parse()?,
                 "--night" => parsed.night = true,
                 "--screenshot" => parsed.screenshot = Some(value()?.into()),
+                "--quality" => parsed.quality = quality(&value()?)?,
                 _ => anyhow::bail!("unknown option {option}"),
             }
         }
 
         Ok(parsed)
     }
+}
+
+/// The quality called `name`.
+fn quality(name: &str) -> Result<Quality> {
+    Quality::ALL
+        .into_iter()
+        .find(|q| format!("{q:?}").eq_ignore_ascii_case(name))
+        .ok_or_else(|| anyhow::anyhow!("no quality {name}; there are low, medium, high and ultra"))
 }
 
 /// The number of the preset with a name that starts with `name`.
@@ -144,7 +156,7 @@ mod tests {
 
     #[test]
     fn options_are_read() {
-        let words = "--species MONST --seed 7 --pixel --scene wall --yaw -30";
+        let words = "--species MONST --seed 7 --pixel --scene wall --yaw -30 --quality ultra";
         let args = Args::parse(words.split(' ').map(String::from)).expect("valid options");
         assert_eq!(Species::presets()[args.species].name, "Monstera deliciosa");
         assert_eq!(
@@ -152,6 +164,7 @@ mod tests {
             (7, Finish::Pixel, Scene::Wall)
         );
         assert_eq!(args.yaw, Some(-30.0));
+        assert_eq!(args.quality, Quality::Ultra);
         assert!(Args::parse(["--seed".into()].into_iter()).is_err());
         assert!(Args::parse(["--tree".into()].into_iter()).is_err());
     }

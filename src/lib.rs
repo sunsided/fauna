@@ -35,7 +35,7 @@ pub use horizon::Hill;
 pub use land::{Garden, Groundwork, Land, Nursery, Placement, Spot};
 pub use mesh::{Detail, Finish, LEVELS, PlantMesh, Vertex};
 #[cfg(feature = "toolkit")]
-pub use render::{Breeze, Field, Landscape, Plants, Settings, SpeciesId, Stats};
+pub use render::{Breeze, Field, Landscape, Plants, Quality, Settings, SpeciesId, Stats};
 pub use seed::{GENERATION_VERSION, Seed};
 pub use skeleton::{Organ, OrganKind, Skeleton, Stem, StemPoint};
 pub use species::Species;

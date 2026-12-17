@@ -74,9 +74,11 @@ impl Game for App {
             sun: [54.0, 44.0],
             haze: args.haze,
             night: args.night,
+            quality: args.quality,
         };
         let mut stage = Stage::new(&mut ctx.gfx);
         stage.show(&mut ctx.gfx, &request(&controls));
+        stage.plants.settings.set_quality(args.quality);
         stage.plants.settings.level = args.level;
         stage.plants.settings.show_levels = args.show_levels;
 
