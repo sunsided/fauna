@@ -56,7 +56,9 @@ fn vs_grass(tile: TileIn, @builtin(vertex_index) index: u32) -> BladeOut {
     let tuft = mix_key(tile.key, 0x10000u + (key >> 5u) % 24u);
     let middle = vec2<f32>(unit(mix_key(tuft, 1u)), unit(mix_key(tuft, 2u)));
     let tight = params.leaf.w * 0.85 * unit(mix_key(tuft, 3u));
-    uv = mix(uv, middle, tight);
+    // Around the middle of the tuft, wrapped at the edges of the tile: pulling inwards would thin
+    // out every edge, and the tiles would show as a grid.
+    uv = fract(middle + (uv - 0.5) * (1.0 - tight));
     let low = mix(tile.corners.x, tile.corners.y, uv.x);
     let high = mix(tile.corners.z, tile.corners.w, uv.x);
     let foot = vec3<f32>(tile.place.x + uv.x * tile.place.z, mix(low, high, uv.y), tile.place.y + uv.y * tile.place.z);
