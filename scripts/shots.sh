@@ -15,8 +15,13 @@ views=(
   "desert|--scene land --at 720 2640 --pitch 10 --yaw 200"
   "taiga-far|--scene land --at 0 0 --pitch 6 --yaw 0"
   "golden-hour|--scene land --at 200 -300 --pitch 6 --yaw 40 --sun 220 7"
-  "night|--scene land --at 200 -300 --pitch 6 --yaw 40 --night"
   "oak|--species oak --pitch 6"
+  "leaves-lit|--species oak --pitch 2 --zoom 0.15 --yaw 0 --sun 0 40"
+  "leaves-backlit|--species oak --pitch 2 --zoom 0.15 --yaw 0 --sun 180 25"
+  "poppy|--species poppy --pitch 10 --zoom 0.5"
+  "pixel|--scene meadow --pitch 12 --pixel"
+  "oak-level2|--species oak --pitch 6 --zoom 2.5 --level 2"
+  "oak-level3|--species oak --pitch 6 --zoom 2.5 --level 3"
 )
 
 for view in "${views[@]}"; do
