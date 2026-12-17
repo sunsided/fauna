@@ -100,6 +100,8 @@ pub struct Stage {
     shown: Option<Request>,
     /// The look of the ground and the props.
     stone: MaterialId,
+    /// The look of the ground of the landscape.
+    floor: MaterialId,
     /// The ground.
     ground: MeshId,
     /// Things to grow on, with their meshes.
@@ -140,6 +142,7 @@ impl Stage {
         Self {
             plants: Plants::new(gfx, Finish::Natural),
             shown: None,
+            floor: fauna::render::floor_material(gfx),
             stone: gfx.create_material(&MaterialDesc::new(
                 "studio.props",
                 include_str!("stage/props.wgsl"),
@@ -503,7 +506,7 @@ impl Stage {
         painter.clear(Color::rgb(r, g, b));
         if self.land.is_some() {
             drop(painter);
-            self.pieces.draw(gfx, frame, self.stone);
+            self.pieces.draw(gfx, frame, self.floor);
         } else {
             let instance = MeshInstance::new(transform::identity(), [1.0; 4]);
             let ground = instance.with_params([1.0, 0.0, 0.0, 0.0]);

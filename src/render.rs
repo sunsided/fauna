@@ -9,6 +9,7 @@
 
 mod batch;
 mod cull;
+mod floor;
 mod grass;
 mod impostor;
 mod landscape;
@@ -29,6 +30,7 @@ use crate::species::{Habit, Species};
 use crate::surface::Host;
 use batch::Batch;
 use cull::{Blend, Cells, View};
+pub use floor::{floor_material, floor_vertex};
 use grass::Lawns;
 pub use grass::{Field, LawnId};
 use impostor::Baker;

@@ -13,10 +13,11 @@
 //!
 //! Run it with `task example:ecs`.
 
-use fauna::{Biome, Finish, Landscape, Plants, Seed, Spot, biome, math};
+use fauna::render::{floor_material, floor_vertex};
+use fauna::{Biome, Finish, Floor, Landscape, Plants, Seed, Spot, biome, floor, math};
 use game_toolkit::prelude::{
     AppConfig, ChannelQueue, Color, Context, DirectionalLight, DirectionalShadow, Fog, Frame, Game,
-    GameEvent, Graphics, Key, Lights, MeshId, MeshVertex, Result, run, wgpu,
+    GameEvent, Graphics, Key, Lights, MaterialId, MeshId, MeshInstance, Result, run, wgpu,
 };
 use glam::{Mat4, Vec2, Vec3};
 
@@ -133,13 +134,15 @@ struct EcsLand {
     world: World,
     /// The ground around the walker, and the middle it was made for.
     ground: (MeshId, Vec2),
+    /// The look of the ground.
+    floor: MaterialId,
 }
 
 impl Game for EcsLand {
     fn init(ctx: &mut Context) -> Result<Self> {
         let gfx = &mut ctx.gfx;
         let mut plants = Plants::new(gfx, Finish::Natural);
-        let biomes: [Biome; 2] = [biome::woodland(), biome::meadows()];
+        let biomes = biomes();
         let landscape = Landscape::new(gfx, &mut plants, &biomes, Seed(7), REACH);
         let states = MainWorldStates::new(FloraState(Some((plants, landscape))));
         let mut world = World::new(&(), states, ChannelQueue::new());
@@ -150,6 +153,7 @@ impl Game for EcsLand {
         Ok(Self {
             world,
             ground: (ground, Vec2::ZERO),
+            floor: floor_material(gfx),
         })
     }
 
@@ -185,11 +189,8 @@ impl Game for EcsLand {
         let [r, g, b] = MIST;
         let mut painter = frame.painter(gfx);
         painter.clear(Color::rgb(r, g, b));
-        painter.mesh(
-            self.ground.0,
-            Mat4::IDENTITY.to_cols_array_2d(),
-            Color::rgb(1.0, 1.0, 1.0),
-        );
+        let instance = MeshInstance::new(Mat4::IDENTITY.to_cols_array_2d(), [1.0; 4]);
+        painter.mesh_ex(self.ground.0, instance, self.floor);
         drop(painter);
         frame.custom(gfx, |pass| plants.draw(pass));
     }
@@ -242,9 +243,15 @@ fn light(gfx: &mut Graphics, eye: Vec3, ahead: Vec3) {
     };
 }
 
-/// A square of ground around `middle`, coloured by biome.
+/// Woodland and meadows, in the order [`spot`] numbers them.
+fn biomes() -> [Biome; 2] {
+    [biome::woodland(), biome::meadows()]
+}
+
+/// A square of ground around `middle`, with the floors of the biomes.
 fn ground(gfx: &mut Graphics, middle: Vec2) -> MeshId {
     let (n, step) = (CELLS, 2.0 * GROUND / math::float(CELLS));
+    let floors: Vec<Floor> = biomes().iter().map(|biome| biome.floor).collect();
     let mut vertices = Vec::new();
     for j in 0..=n {
         for i in 0..=n {
@@ -255,18 +262,11 @@ fn ground(gfx: &mut Graphics, middle: Vec2) -> MeshId {
                 1.0,
                 hills(x, z - 0.5) - hills(x, z + 0.5),
             );
-            let color = if wild(x, z) < 0.0 {
-                [0.20, 0.24, 0.10, 1.0]
-            } else {
-                [0.36, 0.42, 0.16, 1.0]
-            };
-            vertices.push(MeshVertex {
-                pos: [x, hills(x, z), z],
-                normal: slope.normalize().to_array(),
-                uv: [0.0; 2],
-                color,
-                data: [0.0; 4],
-            });
+            vertices.push(floor_vertex(
+                [x, hills(x, z), z],
+                slope.normalize().to_array(),
+                floor::weights(&floors, x, z, &spot),
+            ));
         }
     }
     let row = n + 1;

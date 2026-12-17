@@ -3,8 +3,9 @@
 use std::collections::BTreeMap;
 
 use fauna::math::{float, index, lerp, smoothstep};
+use fauna::render::floor_vertex;
 use fauna::seed::Key;
-use fauna::{Seed, Spot};
+use fauna::{Floor, Seed, Spot, floor};
 use game_toolkit::prelude::{
     Frame, Graphics, MaterialId, MeshId, MeshInstance, MeshVertex, transform,
 };
@@ -35,6 +36,15 @@ enum Kind {
     /// Palms.
     PalmGrove,
 }
+
+/// The floor of each [`Kind`], as [`fauna::Biome::presets`] has them.
+const FLOORS: [Floor; 5] = [
+    Floor::Litter,
+    Floor::Needles,
+    Floor::Soil,
+    Floor::Mud,
+    Floor::Sand,
+];
 
 /// A piece of ground: its size as a power of two, and its place in multiples of that size.
 type Piece = (u32, [i32; 2]);
@@ -117,17 +127,6 @@ impl Land {
         }
     }
 
-    /// sRGB colour of the ground.
-    fn color(self, p: Vec2, height: f32) -> [f32; 3] {
-        match self.kind(p, height) {
-            Kind::Woodland => [0.27, 0.31, 0.15],
-            Kind::Taiga => [0.24, 0.29, 0.18],
-            Kind::Meadows => [0.44, 0.48, 0.21],
-            Kind::Wetland => [0.30, 0.34, 0.17],
-            Kind::PalmGrove => [0.58, 0.54, 0.30],
-        }
-    }
-
     /// The mesh of a piece, with an edge that hangs down to cover gaps to coarser ones.
     fn mesh(self, (size, at): Piece) -> (Vec<MeshVertex>, Vec<u32>) {
         let edge = edge(size);
@@ -148,9 +147,12 @@ impl Land {
                     Vec3::new(-slope(Vec2::X * step), 1.0, -slope(Vec2::Y * step)).normalize();
                 let is_hem = x == 0 || z == 0 || x == row - 1 || z == row - 1;
                 let drop = if is_hem { step * 1.5 } else { 0.0 };
-                let [r, g, b] = self.color(p, height);
-                let vertex = MeshVertex::new([p.x, height - drop, p.y], normal.to_array());
-                vertices.push(vertex.with_color([r, g, b, 1.0]));
+                let weights = floor::weights(&FLOORS, p.x, p.y, &|x, z| self.spot(x, z));
+                vertices.push(floor_vertex(
+                    [p.x, height - drop, p.y],
+                    normal.to_array(),
+                    weights,
+                ));
             }
         }
         let quads = (0..row - 1).flat_map(|z| (0..row - 1).map(move |x| z * row + x));
@@ -245,8 +247,7 @@ impl Ground {
     /// Draw it.
     pub fn draw(&self, gfx: &mut Graphics, frame: &mut Frame, look: MaterialId) {
         let mut painter = frame.painter(gfx);
-        let instance =
-            MeshInstance::new(transform::identity(), [1.0; 4]).with_params([2.0, 0.0, 0.0, 0.0]);
+        let instance = MeshInstance::new(transform::identity(), [1.0; 4]);
         for &mesh in &self.shown {
             painter.mesh_ex(mesh, instance, look);
         }
@@ -274,6 +275,12 @@ fn split(piece: Piece, eye: Vec2, wanted: &mut Vec<Piece>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn floors_are_those_of_the_presets() {
+        let presets: Vec<_> = fauna::Biome::presets().iter().map(|b| b.floor).collect();
+        assert_eq!(presets, FLOORS);
+    }
 
     #[test]
     fn pieces_cover_the_view_once() {
