@@ -12,7 +12,8 @@ struct Params {
 @group(2) @binding(1) var<uniform> params: Params;
 @group(2) @binding(2) var baked_color: texture_2d<f32>;
 @group(2) @binding(3) var baked_normal: texture_2d<f32>;
-@group(2) @binding(4) var baked_sampler: sampler;
+@group(2) @binding(4) var baked_extra: texture_2d<f32>;
+@group(2) @binding(5) var baked_sampler: sampler;
 
 struct CardOut {
     @builtin(position) clip: vec4<f32>,
@@ -28,6 +29,8 @@ struct CardOut {
     @location(6) @interpolate(flat) weights: vec3<f32>,
     // Turn around the vertical axis, fade.
     @location(7) @interpolate(flat) look: vec2<f32>,
+    // The direction the card faces, and the radius of the ball around the plant in metres.
+    @location(8) @interpolate(flat) toward: vec4<f32>,
 };
 
 // Where the ray through `p` along `v` meets the picture in `cell`, from 0 to 1. `p` is relative to
@@ -56,10 +59,8 @@ fn card(index: u32, center: vec3<f32>, toward: vec3<f32>, place: vec4<f32>, look
     var out: CardOut;
     out.world = center + turn_y(p, look.x) * params.ball.w * place.w;
     out.clip = camera.view_proj * vec4<f32>(out.world, 1.0);
-    // The card cuts through the plant, where its own shadow falls. Light it nearer to the side
-    // that is seen.
-    out.world += toward * params.ball.w * place.w * 0.5;
     out.look = look.xy;
+    out.toward = vec4<f32>(toward, params.ball.w * place.w);
 
     // The triangle of pictures around this direction.
     let grid = clamp((hemi_place(v) * 0.5 + 0.5) * (VIEWS - 1.0), vec2<f32>(0.0), vec2<f32>(VIEWS - 1.001));
@@ -109,6 +110,7 @@ fn vs_impostor_shadow(@builtin(vertex_index) index: u32, @location(5) place: vec
 struct Sum {
     color: vec4<f32>,
     normal: vec4<f32>,
+    extra: vec4<f32>,
 };
 
 fn add_picture(sum: Sum, place: vec2<f32>, cell: vec2<f32>, weight: f32) -> Sum {
@@ -120,11 +122,12 @@ fn add_picture(sum: Sum, place: vec2<f32>, cell: vec2<f32>, weight: f32) -> Sum 
     return Sum(
         sum.color + textureSample(baked_color, baked_sampler, uv) * w,
         sum.normal + textureSample(baked_normal, baked_sampler, uv) * w,
+        sum.extra + textureSample(baked_extra, baked_sampler, uv) * w,
     );
 }
 
 fn blend_pictures(in: CardOut) -> Sum {
-    var sum = Sum(vec4<f32>(0.0), vec4<f32>(0.0));
+    var sum = Sum(vec4<f32>(0.0), vec4<f32>(0.0), vec4<f32>(0.0));
     sum = add_picture(sum, in.a, in.cells.xy, in.weights.x);
     sum = add_picture(sum, in.b, in.cells.zw, in.weights.y);
     return add_picture(sum, in.c, in.cell_c, in.weights.z);
@@ -148,11 +151,15 @@ fn fs_impostor(in: CardOut) -> @location(0) vec4<f32> {
     let share = max(sum.color.a, 1e-3);
     let baked = sum.normal / share;
     let n = normalize(turn_y(baked.xyz * 2.0 - 1.0, in.look.x) + vec3<f32>(0.0, 1e-4, 0.0));
-    var color = plant_shade(Look(sum.color.rgb / share, n, 0.5, 0.0, baked.w, 0.0), in.world);
+    let glow = sum.extra.r / share;
+    // The card cuts through the middle of the plant. Light the surface where the pictures saw it.
+    let near = sum.extra.g / share * 2.0 - 1.0;
+    let surface = in.world + in.toward.xyz * near * in.toward.w;
+    var color = plant_shade(Look(sum.color.rgb / share, n, glow, 0.0, baked.w, 0.0), surface);
     if globals.debug.x > 0.5 {
         color = mix(color, level_color(3.0) * (0.2 + dot(color, vec3<f32>(0.6))), 0.75);
     }
-    return vec4<f32>(scene_fog(in.world, color), alpha);
+    return vec4<f32>(scene_fog(surface, color), alpha);
 }
 
 // A spot of shade on the ground, in the place of a shadow.

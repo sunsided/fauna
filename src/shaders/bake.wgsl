@@ -25,6 +25,9 @@ struct Baked {
     @location(0) color: vec4<f32>,
     // Normal and sky.
     @location(1) normal: vec4<f32>,
+    // How much light comes through, and how far towards the camera the surface lies: 0 at the
+    // far side of the ball around the plant, 1 at the near side.
+    @location(2) extra: vec4<f32>,
 };
 
 @fragment
@@ -34,5 +37,5 @@ fn fs_bake(in: PlantOut) -> Baked {
     if s.alpha < 0.5 {
         discard;
     }
-    return Baked(vec4<f32>(s.color, 1.0), vec4<f32>(s.normal * 0.5 + 0.5, s.sky));
+    return Baked(vec4<f32>(s.color, 1.0), vec4<f32>(s.normal * 0.5 + 0.5, s.sky), vec4<f32>(s.glow, 1.0 - in.clip.z, 0.0, 0.0));
 }

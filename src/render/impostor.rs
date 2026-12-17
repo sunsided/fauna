@@ -20,6 +20,8 @@ const MIPS: u32 = 4;
 const COLOR: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 /// The format of the pictures' normals.
 const NORMAL: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
+/// The format of what else the pictures hold: red is how much light comes through.
+const EXTRA: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 /// The depth format while taking pictures.
 const DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 /// Samples per texel.
@@ -102,7 +104,7 @@ impl Baker {
         let device = gfx.device();
         let (center, radius) = ball(mesh);
         let size = view_size(finish);
-        let [color, normal] = [COLOR, NORMAL].map(|format| texture(device, format, size * VIEWS));
+        let textures = [COLOR, NORMAL, EXTRA].map(|format| texture(device, format, size * VIEWS));
         let mut views = GrowBuffer::new(device, "fauna.views");
         views.write(device, gfx.queue(), &view_instances(center, radius));
 
@@ -110,7 +112,9 @@ impl Baker {
             label: Some("fauna.bake"),
         });
         for mip in 0..MIPS {
-            let targets = [&color, &normal].map(|texture| Target::new(device, texture, mip));
+            let targets = textures
+                .each_ref()
+                .map(|texture| Target::new(device, texture, mip));
             let depth = samples_view(device, DEPTH, (size * VIEWS) >> mip);
             let mut pass = begin(&mut encoder, &targets, &depth);
             pass.set_pipeline(&self.pipeline);
@@ -128,7 +132,7 @@ impl Baker {
         gfx.queue()
             .write_buffer(&params, 0, bytemuck::bytes_of(&values));
 
-        self.bind(device, globals, &params, [&color, &normal], finish)
+        self.bind(device, globals, &params, textures.each_ref(), finish)
     }
 
     /// Bind group 2 for drawing the pictures.
@@ -137,10 +141,10 @@ impl Baker {
         device: &wgpu::Device,
         globals: &wgpu::Buffer,
         params: &wgpu::Buffer,
-        textures: [&wgpu::Texture; 2],
+        textures: [&wgpu::Texture; 3],
         finish: Finish,
     ) -> wgpu::BindGroup {
-        let [color, normal] =
+        let [color, normal, extra] =
             textures.map(|t| t.create_view(&wgpu::TextureViewDescriptor::default()));
         let sampler = &self.samplers[usize::from(finish == Finish::Pixel)];
         let resources = [
@@ -148,6 +152,7 @@ impl Baker {
             params.as_entire_binding(),
             wgpu::BindingResource::TextureView(&color),
             wgpu::BindingResource::TextureView(&normal),
+            wgpu::BindingResource::TextureView(&extra),
             wgpu::BindingResource::Sampler(sampler),
         ];
         let entries: Vec<_> = (0..)
@@ -247,7 +252,7 @@ fn samples_view(
 /// Start to draw into `targets`, from empty pictures.
 fn begin<'a>(
     encoder: &'a mut wgpu::CommandEncoder,
-    targets: &[Target; 2],
+    targets: &[Target; 3],
     depth: &wgpu::TextureView,
 ) -> wgpu::RenderPass<'a> {
     let attachments = targets.each_ref().map(|target| {
@@ -314,7 +319,7 @@ fn pipeline(device: &wgpu::Device, species: &wgpu::BindGroupLayout) -> wgpu::Ren
             module: &shader,
             entry_point: Some("fs_bake"),
             compilation_options: wgpu::PipelineCompilationOptions::default(),
-            targets: &[Some(COLOR.into()), Some(NORMAL.into())],
+            targets: &[Some(COLOR.into()), Some(NORMAL.into()), Some(EXTRA.into())],
         }),
         multiview_mask: None,
         cache: None,
@@ -342,8 +347,9 @@ fn layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
             uniform_entry(1),
             fragment(2, texture),
             fragment(3, texture),
+            fragment(4, texture),
             fragment(
-                4,
+                5,
                 wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
             ),
         ],
