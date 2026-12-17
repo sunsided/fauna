@@ -252,6 +252,12 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let slope = (a * dpdx(height) + b * dpdy(height)) * sign(det) / max(abs(det), 1e-9);
     n = normalize(n - slope * 0.02 / (1.0 + length(slope) * 0.02));
 
-    let linear = srgb_to_linear(color) * (0.75 + 0.25 * height);
+    var linear = srgb_to_linear(color) * (0.75 + 0.25 * height);
+    // Where the grass is no longer drawn, the ground takes on its colour; `in.color.a` is the
+    // distance at which its last blades vanish, 0 for no grass.
+    let reach = in.color.a;
+    let far = distance(in.world, scene.eye_time.xyz);
+    let grassy = select(0.0, smoothstep(reach * 0.45, reach * 0.95, far), reach > 0.0);
+    linear = mix(linear, in.color.rgb * mix(0.85, 1.1, noise(p * 0.02, 2u)), grassy);
     return vec4<f32>(scene_fog(in.world, linear * scene_light(in.world, n)), 1.0);
 }

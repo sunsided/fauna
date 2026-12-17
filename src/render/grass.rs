@@ -127,7 +127,7 @@ impl Params {
 }
 
 /// The distances up to which all blades of a grass are drawn, and at which the last vanish.
-fn reach(growth: &Grass) -> [f32; 2] {
+pub(super) fn reach(growth: &Grass) -> [f32; 2] {
     let height = growth.height.clamp(0.02, 10.0);
 
     [2.5 + height * 4.5, 60.0 + height * 190.0]

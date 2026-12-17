@@ -251,7 +251,8 @@ fn biomes() -> [Biome; 2] {
 /// A square of ground around `middle`, with the floors of the biomes.
 fn ground(gfx: &mut Graphics, middle: Vec2) -> MeshId {
     let (n, step) = (CELLS, 2.0 * GROUND / math::float(CELLS));
-    let floors: Vec<Floor> = biomes().iter().map(|biome| biome.floor).collect();
+    let biomes = biomes();
+    let floors: Vec<Floor> = biomes.iter().map(|biome| biome.floor).collect();
     let mut vertices = Vec::new();
     for j in 0..=n {
         for i in 0..=n {
@@ -266,6 +267,7 @@ fn ground(gfx: &mut Graphics, middle: Vec2) -> MeshId {
                 [x, hills(x, z), z],
                 slope.normalize().to_array(),
                 floor::weights(&floors, x, z, &spot),
+                spot(x, z).biome.and_then(|b| biomes[b].grass.as_ref()),
             ));
         }
     }

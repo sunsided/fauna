@@ -133,6 +133,7 @@ impl Land {
         let step = edge / float(STEPS);
         let low = corner(at) * edge;
         let row = STEPS + 3;
+        let biomes = fauna::Biome::presets();
         let mut vertices = Vec::with_capacity(index(row * row));
         for z in 0..row {
             for x in 0..row {
@@ -148,10 +149,12 @@ impl Land {
                 let is_hem = x == 0 || z == 0 || x == row - 1 || z == row - 1;
                 let drop = if is_hem { step * 1.5 } else { 0.0 };
                 let weights = floor::weights(&FLOORS, p.x, p.y, &|x, z| self.spot(x, z));
+                let grass = biomes[self.kind(p, height) as usize].grass.as_ref();
                 vertices.push(floor_vertex(
                     [p.x, height - drop, p.y],
                     normal.to_array(),
                     weights,
+                    grass,
                 ));
             }
         }
