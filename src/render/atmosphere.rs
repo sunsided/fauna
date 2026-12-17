@@ -56,8 +56,8 @@ pub struct Atmosphere {
     sky: wgpu::RenderPipeline,
     /// The fog effect.
     fog: PostEffectId,
-    /// Whether the fog effect got depth on its last run.
-    has_depth: Rc<Cell<bool>>,
+    /// Whether the fog effect got depth on its last run; `None` before its first.
+    has_depth: Rc<Cell<Option<bool>>>,
     /// The daylight the sky view shows.
     shown: Option<Daylight>,
     /// The colour of the horizon, linear.
@@ -90,7 +90,7 @@ impl Atmosphere {
             gfx.multisample(),
             gfx.depth_stencil(),
         );
-        let has_depth = Rc::new(Cell::new(false));
+        let has_depth = Rc::new(Cell::new(None));
         let effect = FogEffect {
             module,
             layout,
@@ -98,6 +98,7 @@ impl Atmosphere {
             scene_layout: scene_layout(device),
             pipeline: None,
             has_depth: Rc::clone(&has_depth),
+            stand_in: None,
         };
         let fog = gfx.add_post_effect(PostStage::Scene, effect);
 
@@ -128,7 +129,7 @@ impl Atmosphere {
         } else {
             camera.view_proj()
         };
-        let has_depth = self.has_depth.get();
+        let has_depth = self.has_depth.get() == Some(true);
         let sun = daylight.sun.normalize_or(Vec3::Y);
         let mist = fog.height.map_or([0.0, 1.0, 0.0], |h| {
             [h.base, h.falloff.max(1e-4), h.density]
@@ -170,8 +171,9 @@ impl Atmosphere {
     }
 
     /// Turn the fog effect on or off, for scenes without this sky.
+    /// Where the scene stage gives no depth, the effect stays off after its first run.
     pub fn set_enabled(&self, gfx: &mut Graphics, on: bool) {
-        gfx.set_post_effect_enabled(self.fog, on);
+        gfx.set_post_effect_enabled(self.fog, on && self.has_depth.get() != Some(false));
     }
 
     /// The light of the sun after the air, linear: for the scene's directional light.
@@ -223,22 +225,20 @@ struct FogEffect {
     /// Made on the first run, for the stage's format.
     pipeline: Option<wgpu::RenderPipeline>,
     /// Set on each run: whether the stage had depth.
-    has_depth: Rc<Cell<bool>>,
+    has_depth: Rc<Cell<Option<bool>>>,
+    /// A depth of one texel, bound where the stage has none.
+    stand_in: Option<wgpu::TextureView>,
 }
 
 impl PostEffect for FogEffect {
     fn apply(&mut self, pass: &mut PostPass<'_>) {
-        self.has_depth.set(pass.depth.is_some());
-        let Some(depth) = pass.depth else {
-            // The shaders fog the scene; pass it on unchanged.
-            pass.encoder.copy_texture_to_texture(
-                pass.input.texture().as_image_copy(),
-                pass.output.texture().as_image_copy(),
-                pass.input.texture().size(),
-            );
-            return;
-        };
+        self.has_depth.set(Some(pass.depth.is_some()));
         let device = pass.device;
+        // Without depth the shaders fog the scene, and the uniform tells this one to pass it on.
+        let depth = match pass.depth {
+            Some(depth) => depth,
+            None => self.stand_in.get_or_insert_with(|| stand_in(device)),
+        };
         let pipeline = self.pipeline.get_or_insert_with(|| {
             full_screen(
                 device,
@@ -343,6 +343,26 @@ fn resources(
         ],
     });
     (texture, uniform, layout, bind_group)
+}
+
+/// A depth texture of one texel.
+fn stand_in(device: &wgpu::Device) -> wgpu::TextureView {
+    device
+        .create_texture(&wgpu::TextureDescriptor {
+            label: Some("fauna.fog.stand_in"),
+            size: wgpu::Extent3d {
+                width: 1,
+                height: 1,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::R32Float,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        })
+        .create_view(&wgpu::TextureViewDescriptor::default())
 }
 
 /// The layout of group 0: the [`Uniform`], the sky view and its sampler.
