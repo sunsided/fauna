@@ -11,10 +11,13 @@
 //! Drawing stays in [`Game::render`]: it needs the [`Graphics`] and the [`Frame`], which the
 //! world does not own. It reaches the plants through `world.states`.
 //!
+//! Keys 1 to 4 choose the [`Quality`], from Low to Ultra. Smooth leaf edges (MSAA) follow it only
+//! at start: `--quality low|medium|high|ultra`.
+//!
 //! Run it with `task example:ecs`.
 
 use fauna::render::{floor_material, floor_vertex};
-use fauna::{Biome, Finish, Floor, Landscape, Plants, Seed, Spot, biome, floor, math};
+use fauna::{Biome, Finish, Floor, Landscape, Plants, Quality, Seed, Spot, biome, floor, math};
 use game_toolkit::prelude::{
     AppConfig, ChannelQueue, Color, Context, DirectionalLight, DirectionalShadow, Fog, Frame, Game,
     GameEvent, Graphics, Key, Lights, MaterialId, MeshId, MeshInstance, Result, run, wgpu,
@@ -136,12 +139,16 @@ struct EcsLand {
     ground: (MeshId, Vec2),
     /// The look of the ground.
     floor: MaterialId,
+    /// How much the plants may cost.
+    quality: Quality,
 }
 
 impl Game for EcsLand {
     fn init(ctx: &mut Context) -> Result<Self> {
         let gfx = &mut ctx.gfx;
         let mut plants = Plants::new(gfx, Finish::Natural);
+        let quality = quality_arg();
+        plants.settings.set_quality(quality);
         let biomes = biomes();
         let landscape = Landscape::new(gfx, &mut plants, &biomes, Seed(7), REACH);
         let states = MainWorldStates::new(FloraState(Some((plants, landscape))));
@@ -154,12 +161,20 @@ impl Game for EcsLand {
             world,
             ground: (ground, Vec2::ZERO),
             floor: floor_material(gfx),
+            quality,
         })
     }
 
     fn update(&mut self, ctx: &mut Context, _dt: f32) {
         if ctx.input.key_pressed(Key::Escape) {
             ctx.quit();
+        }
+        let keys = [Key::Digit1, Key::Digit2, Key::Digit3, Key::Digit4];
+        if let Some(i) = keys.iter().position(|&k| ctx.input.key_pressed(k)) {
+            self.quality = Quality::ALL[i];
+            if let Some((plants, _)) = &mut self.world.states.flora.0 {
+                plants.settings.set_quality(self.quality);
+            }
         }
         if ctx.time.delta > MAX_FRAME_TIME {
             self.world.reset_frame_context();
@@ -193,6 +208,11 @@ impl Game for EcsLand {
         painter.mesh_ex(self.ground.0, instance, self.floor);
         drop(painter);
         frame.custom(gfx, |pass| plants.draw(pass));
+        let label = format!("Quality: {:?} (keys 1 to 4)", self.quality);
+        let mut painter = frame.painter(gfx);
+        // A shadow keeps the label readable against the bright sky.
+        painter.text([18.0, 18.0], &label, 22.0, Color::rgb(0.0, 0.0, 0.0));
+        painter.text([16.0, 16.0], &label, 22.0, Color::rgb(1.0, 1.0, 1.0));
     }
 }
 
@@ -280,12 +300,25 @@ fn ground(gfx: &mut Graphics, middle: Vec2) -> MeshId {
     gfx.create_mesh(&vertices, &indices)
 }
 
+/// The quality named after `--quality`, or the default.
+fn quality_arg() -> Quality {
+    let args: Vec<String> = std::env::args().collect();
+    args.windows(2)
+        .find(|pair| pair[0] == "--quality")
+        .and_then(|pair| {
+            Quality::ALL
+                .into_iter()
+                .find(|q| format!("{q:?}").eq_ignore_ascii_case(&pair[1]))
+        })
+        .unwrap_or_default()
+}
+
 fn main() -> Result<()> {
     run::<EcsLand>(AppConfig {
         title: "fauna: land run by sillyecs".into(),
         width: 1600,
         height: 1000,
-        msaa_samples: 4,
+        msaa_samples: quality_arg().samples(),
         depth_format: Some(wgpu::TextureFormat::Depth32Float),
         // Keeps depth precise far out, so that leaves of far trees do not flicker.
         reversed_z: true,

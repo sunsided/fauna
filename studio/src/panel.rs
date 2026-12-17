@@ -95,7 +95,7 @@ impl Panels {
         self.refresh(ctx, controls);
 
         let left = Rect::from_min_size(screen.min, vec2(WIDTH, screen.height()));
-        area(ctx, "left", left, |ui| self.left(ui, controls));
+        area(ctx, "left", left, |ui| self.left(ui, controls, settings));
         let right = Rect::from_min_max(pos2(screen.right() - WIDTH, screen.top()), screen.max);
         area(ctx, "right", right, |ui| self.right(ui, controls, settings));
         let strip = Rect::from_min_max(
@@ -131,7 +131,7 @@ impl Panels {
     }
 
     /// The panel with species and seed.
-    fn left(&self, ui: &mut Ui, controls: &mut Controls) {
+    fn left(&self, ui: &mut Ui, controls: &mut Controls, settings: &mut Settings) {
         title(ui);
         seed_label(ui, controls);
         ui.add_space(8.0);
@@ -144,6 +144,7 @@ impl Panels {
             .position(|s| *s == controls.scene)
             .unwrap_or(0);
         controls.scene = Scene::ALL[choice(ui, &names, chosen)];
+        quality(ui, controls, settings);
 
         ScrollArea::vertical()
             .auto_shrink(false)
@@ -447,6 +448,31 @@ fn tape(ui: &Ui, at: Pos2) {
         .add(egui::Shape::convex_polygon(corners, color, Stroke::NONE));
 }
 
+/// The quality: how much the plants may cost. The samples per pixel follow it only at start.
+fn quality(ui: &mut Ui, controls: &mut Controls, settings: &mut Settings) {
+    heading(ui, "Quality");
+    let chosen = Quality::ALL
+        .iter()
+        .position(|&q| q == controls.quality)
+        .unwrap_or_default();
+    let quality = Quality::ALL[choice(ui, &["Low", "Medium", "High", "Ultra"], chosen)];
+    if quality != controls.quality {
+        controls.quality = quality;
+        settings.set_quality(quality);
+    }
+    let edges = if quality.samples() > 1 {
+        "Smooth leaf edges"
+    } else {
+        "Sharp leaf edges"
+    };
+    ui.label(
+        egui::RichText::new(format!("{edges}: start with --quality to change them"))
+            .small()
+            .weak(),
+    );
+    toggle(ui, "Sky and fog", &mut settings.sky);
+}
+
 /// Wind, sun, haze and night.
 fn weather(ui: &mut Ui, controls: &mut Controls, settings: &mut Settings) {
     heading(ui, "Weather");
@@ -464,15 +490,6 @@ fn weather(ui: &mut Ui, controls: &mut Controls, settings: &mut Settings) {
         [0.0, 1.0],
         Unit::Share,
     );
-    let chosen = Quality::ALL
-        .iter()
-        .position(|&q| q == controls.quality)
-        .unwrap_or_default();
-    let quality = Quality::ALL[choice(ui, &["Low", "Medium", "High", "Ultra"], chosen)];
-    if quality != controls.quality {
-        controls.quality = quality;
-        settings.set_quality(quality);
-    }
     slider(ui, "Detail", &mut settings.detail, [0.25, 2.0], Unit::Share);
     // In thousands, as the slider counts in `u32`.
     let mut thousands = u32::try_from(settings.triangles / 1000).unwrap_or(u32::MAX);
