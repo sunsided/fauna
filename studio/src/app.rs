@@ -14,7 +14,7 @@ use crate::args::Args;
 use crate::meter::Meter;
 use crate::orbit::Orbit;
 use crate::panel::{Controls, Panels, Status, distance_for, next_seed};
-use crate::stage::{Request, Scene, Stage};
+use crate::stage::{Request, Scene, Sky, Stage};
 use crate::theme;
 
 /// Radians per pixel of mouse movement.
@@ -72,6 +72,8 @@ impl Game for App {
             finish: args.finish,
             scene: args.scene,
             sun: [54.0, 44.0],
+            haze: args.haze,
+            night: args.night,
         };
         let mut stage = Stage::new(&mut ctx.gfx);
         stage.show(&mut ctx.gfx, &request(&controls));
@@ -137,7 +139,12 @@ impl Game for App {
 
         let [around, up] = self.controls.sun.map(f32::to_radians);
         let sun = Vec3::new(around.sin() * up.cos(), up.sin(), around.cos() * up.cos());
-        self.stage.light(&mut ctx.gfx, sun);
+        let sky = Sky {
+            sun,
+            haze: self.controls.haze,
+            night: self.controls.night,
+        };
+        self.stage.light(&mut ctx.gfx, sky);
 
         // Loading must not count, and neither must what is still growing.
         self.shown_for += dt.min(0.1);

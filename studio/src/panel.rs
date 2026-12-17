@@ -43,8 +43,12 @@ pub struct Controls {
     pub finish: Finish,
     /// Where the plants are.
     pub scene: Scene,
-    /// Direction of the sun in degrees around, and above the horizon.
+    /// Direction of the sun, or the moon at night, in degrees around, and above the horizon.
     pub sun: [f32; 2],
+    /// How thick the haze is: 1 as usual.
+    pub haze: f32,
+    /// Moonlight in the place of the sun.
+    pub night: bool,
 }
 
 /// What the panels show.
@@ -437,7 +441,7 @@ fn tape(ui: &Ui, at: Pos2) {
         .add(egui::Shape::convex_polygon(corners, color, Stroke::NONE));
 }
 
-/// Wind and sun.
+/// Wind, sun, haze and night.
 fn weather(ui: &mut Ui, controls: &mut Controls, settings: &mut Settings) {
     heading(ui, "Weather");
     slider(
@@ -469,5 +473,7 @@ fn weather(ui: &mut Ui, controls: &mut Controls, settings: &mut Settings) {
         [5.0, 88.0],
         Unit::Angle,
     );
+    slider(ui, "Haze", &mut controls.haze, [0.0, 3.0], Unit::Share);
+    toggle(ui, "Night", &mut controls.night);
     toggle(ui, "Tint levels of detail", &mut settings.show_levels);
 }

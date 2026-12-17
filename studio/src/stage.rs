@@ -21,6 +21,26 @@ use crate::meter::{Mark, Meter};
 
 /// The colour of the sky and of everything far away.
 const MIST: [f32; 3] = [0.66, 0.74, 0.70];
+/// The same at night.
+const NIGHT_MIST: [f32; 3] = [0.06, 0.08, 0.14];
+
+/// The weather of the stage.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Sky {
+    /// Direction towards the sun, or the moon at night; unit length.
+    pub sun: Vec3,
+    /// How thick the haze is: 1 as usual, 0 for none.
+    pub haze: f32,
+    /// Moonlight in the place of the sun.
+    pub night: bool,
+}
+
+impl Sky {
+    /// The colour of the sky and of everything far away.
+    const fn mist(self) -> [f32; 3] {
+        if self.night { NIGHT_MIST } else { MIST }
+    }
+}
 
 /// Where the plants are.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -98,6 +118,8 @@ pub struct Stage {
     pub center: Vec3,
     /// Its size.
     pub size: f32,
+    /// The colour of the sky, from the last [`Self::light`].
+    mist: [f32; 3],
 }
 
 impl Stage {
@@ -131,6 +153,7 @@ impl Stage {
             subject: None,
             center: Vec3::Y,
             size: 2.0,
+            mist: MIST,
         }
     }
 
@@ -378,25 +401,19 @@ impl Stage {
         self.plants.place(id, &scatter(n, ring, seed));
     }
 
-    /// The light for this frame. `sun` is the direction to the sun.
-    pub fn light(&self, gfx: &mut Graphics, sun: Vec3) {
-        gfx.tonemap = Tonemap {
-            bloom_threshold: 1.5,
-            bloom_strength: 0.07,
-            ..Tonemap::default()
-        };
-        let [r, g, b] = MIST;
-        let is_vast = matches!(
-            self.shown.as_ref().map(|s| s.scene),
-            Some(Scene::Forest | Scene::Land)
-        );
+    /// The areas of the sun's shadow maps: the first, and the outer ones.
+    fn shadow_areas(
+        &self,
+        gfx: &Graphics,
+        is_vast: bool,
+    ) -> (DirectionalShadow, Vec<DirectionalShadow>) {
         let eye = Vec3::from(gfx.camera3d.eye);
         let ahead = (Vec3::from(gfx.camera3d.target) - eye).normalize_or(Vec3::X);
         let area = |radius: f32| DirectionalShadow {
             center: (eye + ahead * radius * 0.7).to_array(),
             radius,
         };
-        let (shadow, outer) = if is_vast {
+        if is_vast {
             (area(20.0), vec![area(90.0), area(450.0)])
         } else {
             let radius = (self.size * 1.6).clamp(0.5, 60.0);
@@ -407,19 +424,54 @@ impl Stage {
                 },
                 Vec::new(),
             )
+        }
+    }
+
+    /// The light for this frame, for `sky`.
+    pub fn light(&mut self, gfx: &mut Graphics, sky: Sky) {
+        self.mist = sky.mist();
+        let sun = sky.sun;
+        gfx.tonemap = Tonemap {
+            bloom_threshold: 1.5,
+            bloom_strength: 0.07,
+            ..Tonemap::default()
         };
+        let [r, g, b] = self.mist;
+        let is_vast = matches!(
+            self.shown.as_ref().map(|s| s.scene),
+            Some(Scene::Forest | Scene::Land)
+        );
+        let (shadow, outer) = self.shadow_areas(gfx, is_vast);
         gfx.outer_shadows = outer;
         let (density, mist, falloff) = match self.land {
             Some(_) => (0.0011, 0.0012, 14.0),
             None => (if is_vast { 0.002 } else { 0.004 }, 0.006, 3.0),
         };
+        let haze = sky.haze.clamp(0.0, 10.0);
+        let (density, mist) = (density * haze, mist * haze);
+        // The moon is pale, blue and weak, and so is the sky at night.
+        let (ambient, dim, light, strength) = if sky.night {
+            (
+                Color::rgb(0.35, 0.45, 0.80),
+                0.22,
+                Color::rgb(0.60, 0.70, 1.0),
+                0.35,
+            )
+        } else {
+            (
+                Color::rgb(0.80, 0.90, 1.0),
+                1.0,
+                Color::rgb(1.0, 0.95, 0.84),
+                1.75,
+            )
+        };
         gfx.lights = Lights {
-            ambient: Color::rgb(0.80, 0.90, 1.0),
-            ambient_intensity: if is_vast { 0.6 } else { 0.42 },
+            ambient,
+            ambient_intensity: if is_vast { 0.6 } else { 0.42 } * dim,
             directional: Some(DirectionalLight {
                 direction: sun.to_array(),
-                color: Color::rgb(1.0, 0.95, 0.84),
-                intensity: 1.75,
+                color: light,
+                intensity: strength,
                 shadow: Some(shadow),
             }),
             points: Vec::new(),
@@ -446,7 +498,7 @@ impl Stage {
         mark(frame.encoder_mut(), Mark::Start);
         frame.cast_shadows(gfx, |cast| self.plants.cast_shadows(cast));
         mark(frame.encoder_mut(), Mark::Shadows);
-        let [r, g, b] = MIST;
+        let [r, g, b] = self.mist;
         let mut painter = frame.painter(gfx);
         painter.clear(Color::rgb(r, g, b));
         if self.land.is_some() {

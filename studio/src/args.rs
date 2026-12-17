@@ -38,6 +38,10 @@ pub struct Args {
     pub travel: f32,
     /// Measure frames for this many seconds, print the result, and quit.
     pub measure: Option<f32>,
+    /// How thick the haze is: 1 as usual.
+    pub haze: f32,
+    /// Moonlight in the place of the sun.
+    pub night: bool,
     /// Save a picture there, and quit.
     pub screenshot: Option<PathBuf>,
 }
@@ -59,6 +63,8 @@ impl Default for Args {
             at: None,
             travel: 0.0,
             measure: None,
+            haze: 1.0,
+            night: false,
             screenshot: None,
         }
     }
@@ -92,6 +98,8 @@ impl Args {
                 "--at" => parsed.at = Some([value()?.parse()?, value()?.parse()?]),
                 "--travel" => parsed.travel = value()?.parse()?,
                 "--measure" => parsed.measure = Some(value()?.parse()?),
+                "--haze" => parsed.haze = value()?.parse()?,
+                "--night" => parsed.night = true,
                 "--screenshot" => parsed.screenshot = Some(value()?.into()),
                 _ => anyhow::bail!("unknown option {option}"),
             }
