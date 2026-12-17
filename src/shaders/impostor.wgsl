@@ -187,9 +187,12 @@ fn vs_spot(@builtin(vertex_index) index: u32, @location(5) place: vec4<f32>, @lo
     let rise = max(sun.y, 0.25);
     let along = normalize(vec2<f32>(-sun.x, -sun.z) + vec2<f32>(1e-5, 0.0));
     let across = vec2<f32>(-along.y, along.x);
-    let middle = place.xz + along * height / rise;
+    // From near the foot, where the trunk's shadow starts, to the shadow of the top of the crown.
+    let near = 0.25 * height / rise;
+    let far = (height + radius) / rise;
+    let middle = place.xz + along * (near + far) * 0.5;
     out.at = vec2<f32>(f32(index & 1u), f32((index >> 1u) & 1u)) * 2.0 - 1.0;
-    let flat = middle + along * out.at.x * radius / rise + across * out.at.y * radius;
+    let flat = middle + along * out.at.x * (far - near) * 0.5 + across * out.at.y * radius;
     var world = vec3<f32>(flat.x, place.y, flat.y);
     // Towards the camera, so that sloped ground does not hide it.
     world += normalize(eye - world) * (1.5 + distance * 0.015);
