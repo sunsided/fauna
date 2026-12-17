@@ -174,8 +174,8 @@ fn sand(p: vec2<f32>, width: f32) -> Patch {
     let across = vec2<f32>(cos(0.6 + turn), sin(0.6 + turn));
     let wave = sin(dot(p, across) * 11.0 + warp) * 0.5 + 0.5;
     let calm = smoothstep(0.3, 0.7, noise(p * 0.15, 54u));
-    // Ripples 0.57 m apart, gone before a pixel spans half of that.
-    let ripples = mix(0.5, wave, shows(0.35, width) * calm);
+    // Ripples 0.57 m apart, gone before a pixel spans a quarter of that: finer, they beat.
+    let ripples = mix(0.5, wave, shows(0.18, width) * calm);
     let grain = fbm(p * 7.0, width * 7.0, 3, 52u);
     let color = vec3<f32>(0.70, 0.62, 0.45) * mix(0.96, 1.03, ripples) * mix(0.94, 1.04, grain);
     return Patch(color, ripples * 0.5 + grain * 0.3 + 0.1);
