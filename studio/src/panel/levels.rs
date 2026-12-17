@@ -39,11 +39,17 @@ fn buttons(ui: &mut Ui, settings: &mut Settings, status: &Status) {
 
         let drawn = &status.stats;
         let total = drawn.triangles.iter().sum::<u64>() + drawn.blade_triangles;
-        let text = format!(
-            "{} triangles drawn  ·  {:.0} fps",
-            thousands(total),
-            status.fps
-        );
+        let text = match status.growth {
+            Some([done, all]) => format!(
+                "Growing the land: {done} of {all}  ·  {:.0} fps",
+                status.fps
+            ),
+            None => format!(
+                "{} triangles drawn  ·  {:.0} fps",
+                thousands(total),
+                status.fps
+            ),
+        };
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let room = ui.available_width();
             let galley = ui

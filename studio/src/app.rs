@@ -315,6 +315,7 @@ impl App {
             triangles: self.stage.triangles(),
             switches,
             fps: ctx.time.fps,
+            growth: self.stage.growth(),
         }
     }
 

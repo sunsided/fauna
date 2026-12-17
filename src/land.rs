@@ -166,41 +166,18 @@ pub struct Land<S, L> {
 }
 
 impl<S: Copy, L: Copy> Land<S, L> {
-    /// The land of `biomes` for a view up to `reach` metres. `nursery` grows their species, which
-    /// takes a while, so do it while loading.
+    /// The land of `biomes` for a view up to `reach` metres. `nursery` grows all their species
+    /// at once, which takes a while; [`Groundwork`] grows them one at a time.
     pub fn new<N: Nursery<Stand = S, Lawn = L>>(
         nursery: &mut N,
         biomes: &[Biome],
         seed: Seed,
         reach: f32,
     ) -> Self {
-        let root = Key::new(seed);
-        let mut layers = vec![Layer::new((Cover::Hills, 0), HILL, reach, root)];
-        for (biome, numbers) in biomes.iter().zip(0_u32..) {
-            let key = root.child(numbers + 1);
-            let number = math::index(numbers);
-            for (stand, i) in biome.stands.iter().zip(0_u32..) {
-                let key = key.child(i);
-                layers.extend(Layer::stand(nursery, (stand, number), reach, key));
-            }
-            let lawn = biome
-                .grass
-                .as_ref()
-                .and_then(|grass| nursery.add_lawn(grass, seed));
-            if let Some((id, [size, far])) = lawn {
-                layers.push(Layer::new(
-                    (Cover::Lawn(id), number),
-                    size,
-                    far.min(reach),
-                    key,
-                ));
-            }
-        }
+        let mut work = Groundwork::new(biomes, seed, reach);
+        while !work.step(nursery) {}
 
-        Self {
-            layers,
-            budget: 2500,
-        }
+        work.finish()
     }
 
     /// Add and remove plants for a camera at `eye`, the nearest first. Call it once per frame,
@@ -242,6 +219,83 @@ impl<S: Copy, L: Copy> Land<S, L> {
         }
 
         is_done
+    }
+}
+
+/// A [`Land`] that grows its species one at a time, so that a game can keep drawing while it
+/// loads: call [`Self::step`] once a frame until it returns `true`, then [`Self::finish`].
+pub struct Groundwork<S, L> {
+    /// The biomes.
+    biomes: Vec<Biome>,
+    /// The seed of the land.
+    seed: Seed,
+    /// How far the land reaches, in metres.
+    reach: f32,
+    /// The layers grown so far.
+    layers: Vec<Layer<S, L>>,
+    /// The next biome, and the next stand in it; one past its stands is its grass.
+    next: [usize; 2],
+}
+
+impl<S: Copy, L: Copy> Groundwork<S, L> {
+    /// The groundwork for a land of `biomes` with a view up to `reach` metres.
+    #[must_use]
+    pub fn new(biomes: &[Biome], seed: Seed, reach: f32) -> Self {
+        let hills = Layer::new((Cover::Hills, 0), HILL, reach, Key::new(seed));
+
+        Self {
+            biomes: biomes.to_vec(),
+            seed,
+            reach,
+            layers: vec![hills],
+            next: [0, 0],
+        }
+    }
+
+    /// Grow the next stand or grass with `nursery`. Returns whether all are grown.
+    pub fn step<N: Nursery<Stand = S, Lawn = L>>(&mut self, nursery: &mut N) -> bool {
+        let [number, i] = self.next;
+        let Some(biome) = self.biomes.get(number) else {
+            return true;
+        };
+        let key = Key::new(self.seed).child(math::count(number) + 1);
+        if let Some(stand) = biome.stands.get(i) {
+            let key = key.child(math::count(i));
+            let layer = Layer::stand(nursery, (stand, number), self.reach, key);
+            self.layers.extend(layer);
+            self.next = [number, i + 1];
+        } else {
+            let lawn = biome
+                .grass
+                .as_ref()
+                .and_then(|grass| nursery.add_lawn(grass, self.seed));
+            if let Some((id, [size, far])) = lawn {
+                let cover = (Cover::Lawn(id), number);
+                self.layers
+                    .push(Layer::new(cover, size, far.min(self.reach), key));
+            }
+            self.next = [number + 1, 0];
+        }
+
+        self.next[0] >= self.biomes.len()
+    }
+
+    /// How many stands and grasses are grown, and how many there are in all.
+    #[must_use]
+    pub fn progress(&self) -> [usize; 2] {
+        let sizes = self.biomes.iter().map(|biome| biome.stands.len() + 1);
+        let done: usize = sizes.clone().take(self.next[0]).sum();
+
+        [done + self.next[1], sizes.sum()]
+    }
+
+    /// The land, with what is grown so far.
+    #[must_use]
+    pub fn finish(self) -> Land<S, L> {
+        Land {
+            layers: self.layers,
+            budget: 2500,
+        }
     }
 }
 

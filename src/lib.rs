@@ -32,7 +32,7 @@ pub use biome::{Biome, Stand};
 pub use floor::Floor;
 pub use grow::grow;
 pub use horizon::Hill;
-pub use land::{Garden, Land, Nursery, Placement, Spot};
+pub use land::{Garden, Groundwork, Land, Nursery, Placement, Spot};
 pub use mesh::{Detail, Finish, LEVELS, PlantMesh, Vertex};
 #[cfg(feature = "toolkit")]
 pub use render::{Breeze, Field, Landscape, Plants, Settings, SpeciesId, Stats};

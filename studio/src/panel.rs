@@ -61,6 +61,8 @@ pub struct Status {
     pub switches: Vec<f32>,
     /// Frames per second.
     pub fps: f32,
+    /// How many of the land's species are grown, and how many there are, while it grows.
+    pub growth: Option<[usize; 2]>,
 }
 
 /// The heading of a group of species, and which of them belong to it.

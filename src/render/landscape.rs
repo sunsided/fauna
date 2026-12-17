@@ -8,7 +8,7 @@ use super::grass::LawnId;
 use super::{Plants, SpeciesId};
 use crate::biome::Biome;
 use crate::horizon::Hill;
-use crate::land::{Garden, Land, Nursery, Placement};
+use crate::land::{Garden, Groundwork, Land, Nursery, Placement};
 use crate::seed::Seed;
 use crate::species::Species;
 
@@ -27,6 +27,22 @@ impl Landscape {
         reach: f32,
     ) -> Self {
         Self(Land::new(&mut Sowing { gfx, plants }, biomes, seed, reach))
+    }
+
+    /// Grow the next species of `work` into `plants`; see [`Groundwork::step`]. Returns whether
+    /// all are grown.
+    pub fn grow(
+        work: &mut Groundwork<SpeciesId, LawnId>,
+        gfx: &Graphics,
+        plants: &mut Plants,
+    ) -> bool {
+        work.step(&mut Sowing { gfx, plants })
+    }
+
+    /// The landscape that `work` has grown.
+    #[must_use]
+    pub fn from_groundwork(work: Groundwork<SpeciesId, LawnId>) -> Self {
+        Self(work.finish())
     }
 }
 

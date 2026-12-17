@@ -3,10 +3,12 @@
 mod land;
 mod props;
 
+use fauna::render::LawnId;
 use fauna::render::scatter;
 use fauna::species::{self, Habit};
 use fauna::{
-    Biome, Field, Finish, Host, Landscape, Placement, Plants, Seed, Species, SpeciesId, Surface,
+    Biome, Field, Finish, Groundwork, Host, Landscape, Placement, Plants, Seed, Species, SpeciesId,
+    Surface,
 };
 use game_toolkit::prelude::{
     Color, DirectionalLight, DirectionalShadow, Fog, Frame, Graphics, HeightFog, Lights,
@@ -110,6 +112,8 @@ pub struct Stage {
     prop: Option<usize>,
     /// The endless land, if it is shown.
     land: Option<(Land, Landscape)>,
+    /// The land while its species grow, one a frame.
+    growing: Option<(Land, Groundwork<SpeciesId, LawnId>)>,
     /// Whether nothing grows on it yet.
     is_new: bool,
     /// The ground of that.
@@ -151,6 +155,7 @@ impl Stage {
             props,
             prop: None,
             land: None,
+            growing: None,
             is_new: false,
             pieces: Ground::default(),
             subject: None,
@@ -170,13 +175,14 @@ impl Stage {
         self.prop = None;
         self.subject = None;
         self.land = None;
+        self.growing = None;
         self.pieces.clear(gfx);
         match request.scene {
             Scene::Single => self.show_single(gfx, request),
             Scene::Wall => self.show_wall(gfx, request),
             Scene::Meadow => self.show_meadow(gfx, request),
             Scene::Forest => self.show_forest(gfx, request),
-            Scene::Land => self.show_land(gfx, request),
+            Scene::Land => self.show_land(request),
         }
         self.shown = Some(request.clone());
 
@@ -358,30 +364,50 @@ impl Stage {
     }
 
     /// All biomes, without end.
-    fn show_land(&mut self, gfx: &Graphics, request: &Request) {
+    fn show_land(&mut self, request: &Request) {
         let land = Land::new(request.seed);
-        let biomes = Biome::presets();
-        let seed = Seed(request.seed);
-        let landscape = Landscape::new(gfx, &mut self.plants, &biomes, seed, land::VIEW);
+        let work = Groundwork::new(&Biome::presets(), Seed(request.seed), land::VIEW);
         let start = land.clearing();
         self.center = Vec3::new(start.x, land.height(start) + 3.0, start.y);
         self.size = 14.0;
-        self.land = Some((land, landscape));
-        self.is_new = true;
+        self.growing = Some((land, work));
+    }
+
+    /// The shape of the land, if the scene is one.
+    fn shape(&self) -> Option<Land> {
+        let growing = self.growing.as_ref().map(|(land, _)| *land);
+
+        self.land.as_ref().map(|(land, _)| *land).or(growing)
     }
 
     /// Whether the camera can travel.
-    pub const fn is_endless(&self) -> bool {
-        self.land.is_some()
+    pub fn is_endless(&self) -> bool {
+        self.shape().is_some()
     }
 
     /// Height of the ground.
     pub fn height(&self, at: Vec2) -> f32 {
-        self.land.as_ref().map_or(0.0, |(land, _)| land.height(at))
+        self.shape().map_or(0.0, |land| land.height(at))
+    }
+
+    /// How many of the land's species are grown, and how many there are, while it grows.
+    pub fn growth(&self) -> Option<[usize; 2]> {
+        self.growing.as_ref().map(|(_, work)| work.progress())
     }
 
     /// Grow what comes into view for a camera at `eye`. Returns whether all of it is there.
     pub fn travel(&mut self, gfx: &mut Graphics, eye: Vec3) -> bool {
+        if let Some((land, work)) = &mut self.growing {
+            // One species a frame, so that the window keeps answering while the land grows.
+            self.pieces.update(gfx, *land, eye);
+            if Landscape::grow(work, gfx, &mut self.plants)
+                && let Some((land, work)) = self.growing.take()
+            {
+                self.land = Some((land, Landscape::from_groundwork(work)));
+                self.is_new = true;
+            }
+            return false;
+        }
         let Some((land, landscape)) = &mut self.land else {
             return true;
         };
@@ -446,7 +472,7 @@ impl Stage {
         );
         let (shadow, outer) = self.shadow_areas(gfx, is_vast);
         gfx.outer_shadows = outer;
-        let (density, mist, falloff) = match self.land {
+        let (density, mist, falloff) = match self.shape() {
             Some(_) => (0.0011, 0.0012, 14.0),
             None => (if is_vast { 0.002 } else { 0.004 }, 0.006, 3.0),
         };
@@ -504,7 +530,7 @@ impl Stage {
         let [r, g, b] = self.mist;
         let mut painter = frame.painter(gfx);
         painter.clear(Color::rgb(r, g, b));
-        if self.land.is_some() {
+        if self.shape().is_some() {
             drop(painter);
             self.pieces.draw(gfx, frame, self.floor);
         } else {
