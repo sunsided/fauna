@@ -3,7 +3,6 @@
 use game_toolkit::prelude::{Graphics, MaterialDesc, MaterialId, MeshVertex};
 
 use super::grass::reach;
-use super::look::linear;
 use crate::floor::Floor;
 use crate::math;
 use crate::species::{Habit, Species};
@@ -23,7 +22,8 @@ pub fn floor_material(gfx: &mut Graphics) -> MaterialId {
 /// A vertex of the ground for [`floor_material`], with the shares of the floors there, as
 /// [`crate::floor::weights`] gives them, and the grass that grows there, if any. Beyond the
 /// distance at which that grass is no longer drawn, the ground takes on its colour, so that far
-/// hills look green and not bare. Uses all of the vertex's `uv`, `data` and `color`.
+/// hills look green and not bare. Uses all of the vertex's `uv`, `data` and `color`, so draw the
+/// ground with a white tint.
 #[must_use]
 pub fn floor_vertex(
     pos: [f32; 3],
@@ -38,21 +38,19 @@ pub fn floor_vertex(
     vertex.with_color(grass.map_or([0.0; 4], far_grass))
 }
 
-/// The colour of `grass` from afar, in linear light, and the distance at which its last blades
+/// The colour of `grass` from afar, in sRGB as the toolkit wants vertex colours, and the distance at which its last blades
 /// vanish; all 0 if it is no grass.
 fn far_grass(grass: &Species) -> [f32; 4] {
     let Habit::Grass(growth) = &grass.habit else {
         return [0.0; 4];
     };
     let palette = &grass.palette;
-    // From afar, the tips show more than the bases, and the dry blades and patches show too; the
-    // same mix as in `shaders/grass.wgsl`.
-    let turned = palette.accent_share.clamp(0.0, 1.0) + 0.1;
+    // From afar, the tips show more than the bases; some blades are dry.
+    let turned = palette.accent_share.clamp(0.0, 1.0) * 0.5;
     let blade = |i: usize| {
-        let base = math::lerp(palette.shade[i], palette.leaf[i], 0.85);
-        math::lerp(base, palette.accent[i], turned)
+        let base = math::lerp(palette.shade[i], palette.leaf[i], 0.65);
+        // Blades shade each other.
+        math::lerp(base, palette.accent[i], turned) * 0.8
     };
-    let [r, g, b] = linear([blade(0), blade(1), blade(2)]);
-
-    [r, g, b, reach(growth)[1]]
+    [blade(0), blade(1), blade(2), reach(growth)[1]]
 }
