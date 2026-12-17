@@ -143,6 +143,17 @@ pub enum Quality {
 impl Quality {
     /// All of them, the cheapest first.
     pub const ALL: [Self; 4] = [Self::Low, Self::Medium, Self::High, Self::Ultra];
+
+    /// The samples per pixel for the game's `AppConfig::msaa_samples`. Several smooth the edges of
+    /// leaves, at about half the plants' time in a dense forest; with one, leaves are cut out.
+    /// The window takes them only when it opens.
+    #[must_use]
+    pub const fn samples(self) -> u32 {
+        match self {
+            Self::Low | Self::Medium => 1,
+            Self::High | Self::Ultra => 4,
+        }
+    }
 }
 
 /// What the last [`Plants::prepare`] chose to draw.

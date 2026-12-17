@@ -32,7 +32,9 @@ fn main() -> Result<()> {
         title: TITLE.into(),
         width: 1600,
         height: 1000,
-        msaa_samples: 4,
+        // Changing the quality later does not change this.
+        msaa_samples: args::Args::parse(std::env::args().skip(1))
+            .map_or(4, |args| args.quality.samples()),
         depth_format: Some(wgpu::TextureFormat::Depth32Float),
         // Keeps depth precise far out, so that leaves of far trees do not flicker.
         reversed_z: true,
