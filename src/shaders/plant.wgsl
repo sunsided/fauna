@@ -201,6 +201,8 @@ fn plant_surface(in: PlantOut, eye: vec3<f32>, is_deep: bool) -> Surface {
 @fragment
 fn fs_plant(in: PlantOut) -> @location(0) vec4<f32> {
     let s = plant_surface(in, scene.eye_time.xyz, true);
+    // Browsers want derivatives outside of all branches.
+    let spread = length(fwidth(s.normal));
     if faded(in.clip.xy, in.what.z) || s.alpha <= 0.0 {
         discard;
     }
@@ -208,10 +210,12 @@ fn fs_plant(in: PlantOut) -> @location(0) vec4<f32> {
         discard;
     }
 
-    var color = s.color * plant_light(in.world, s.normal, s.glow, s.sky);
     let view = normalize(scene.eye_time.xyz - in.world);
-    let shine = pow(max(dot(s.normal, normalize(view + scene.dir_direction.xyz)), 0.0), 40.0);
-    color += scene.dir_color.rgb * shine * s.gloss * s.sky;
+    let is_leaf = in.what.y > 0.5;
+    let normal = select(s.normal, toward(s.normal, view), is_leaf);
+    // Coarser levels lose their highlights, so that they meet the impostor, which has none.
+    let gloss = s.gloss * (1.0 - smoothstep(0.5, 2.0, in.what.w));
+    var color = plant_shade(Look(s.color, normal, s.glow, gloss, s.sky, spread), in.world);
     if globals.debug.x > 0.5 {
         color = mix(color, level_color(in.what.w) * (0.2 + dot(color, vec3<f32>(0.6))), 0.75);
     }

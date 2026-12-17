@@ -19,15 +19,45 @@ fn gust(at: vec2<f32>) -> f32 {
     return 0.35 + 0.65 * globals.wind.w * wave;
 }
 
-// Light on a surface that lets the share `glow` of the light through to its other side.
-fn plant_light(world: vec3<f32>, n: vec3<f32>, glow: f32, sky: f32) -> vec3<f32> {
-    var light = scene.ambient.rgb * sky * (0.8 + 0.2 * n.y);
-    let sun = dot(n, scene.dir_direction.xyz);
-    let through = vec3<f32>(0.62, 0.72, 0.28) * glow;
+// What a plant's surface is like where it is lit.
+struct Look {
+    // Its colour, linear.
+    color: vec3<f32>,
+    // Its normal, facing the viewer.
+    normal: vec3<f32>,
+    // Share of the light that comes through to the other side.
+    glow: f32,
+    // How waxy it is: 0 for matt, about 0.2 for a cactus.
+    gloss: f32,
+    // How much of the sky it sees, from 0 to 1.
+    sky: f32,
+    // How much the normal changes from one pixel to the next, to blur highlights that would flicker.
+    spread: f32,
+};
+
+// The light that `look` at `world` sends to the eye, before fog.
+fn plant_shade(look: Look, world: vec3<f32>) -> vec3<f32> {
+    let view = normalize(scene.eye_time.xyz - world);
+    let n = look.normal;
+    var light = scene.ambient.rgb * look.sky * (0.8 + 0.2 * n.y);
+    // Light that comes through a leaf takes on its colour.
+    let through = min(look.color * 2.2, vec3<f32>(1.0)) * look.glow;
+    var shine = vec3<f32>(0.0);
     if scene.dir_color.r + scene.dir_color.g + scene.dir_color.b > 0.0 {
+        let l = scene.dir_direction.xyz;
+        let sun = dot(n, l);
         let lit = scene_dir_lit(world, n);
-        light += scene.dir_color.rgb * lit * (max(sun, 0.0) + through * max(0.35 - sun * 0.65, 0.0))
-            * (0.45 + 0.55 * sky);
+        // Most light goes on through a leaf in about the direction it came from.
+        let ahead = 1.0 + 2.0 * pow(max(dot(-view, l), 0.0), 8.0);
+        // Shadow maps take leaves for opaque, but light still comes through a few layers of them:
+        // less deep inside the crown, where less sky shows.
+        let glowing = max(lit, 0.6 * look.sky * look.sky);
+        light += scene.dir_color.rgb
+            * (max(sun, 0.0) * lit + through * max(0.35 - sun * 0.65, 0.0) * ahead * glowing)
+            * (0.45 + 0.55 * look.sky);
+        if look.gloss > 0.0 {
+            shine = scene.dir_color.rgb * lit * look.sky * waxy(n, view, l, look.gloss, look.spread);
+        }
     }
     for (var i = 0u; i < min(scene.counts.x, 8u); i++) {
         let p = scene.points[i];
@@ -41,7 +71,31 @@ fn plant_light(world: vec3<f32>, n: vec3<f32>, glow: f32, sky: f32) -> vec3<f32>
                 * (max(facing, 0.0) + through * max(-facing, 0.0));
         }
     }
-    return light;
+    return look.color * light + shine;
+}
+
+// The highlight of the sun on a waxy surface with the normal `n`: GGX with Smith visibility and
+// Schlick's Fresnel. Wax reflects about 4 % head-on. Smoother with more `gloss`; `spread` widens it.
+fn waxy(n: vec3<f32>, view: vec3<f32>, l: vec3<f32>, gloss: f32, spread: f32) -> f32 {
+    let nl = dot(n, l);
+    let nv = max(dot(n, view), 1e-3);
+    if nl <= 0.0 {
+        return 0.0;
+    }
+    let h = normalize(view + l);
+    let rough = clamp(0.65 - 2.0 * gloss, 0.2, 0.65);
+    let a2 = min(rough * rough * rough * rough + spread * spread, 1.0);
+    let nh = max(dot(n, h), 0.0);
+    let d = a2 / (3.14159265 * pow(nh * nh * (a2 - 1.0) + 1.0, 2.0));
+    let k = rough * rough * 0.5;
+    let visible = 0.25 / ((nl * (1.0 - k) + k) * (nv * (1.0 - k) + k));
+    let fresnel = 0.04 + 0.96 * pow(1.0 - max(dot(view, h), 0.0), 5.0);
+    return d * visible * fresnel * nl;
+}
+
+// `n` turned to face `view`: the back of a leaf is seen from below.
+fn toward(n: vec3<f32>, view: vec3<f32>) -> vec3<f32> {
+    return select(n, -n, dot(n, view) < 0.0);
 }
 
 // `v` turned around the vertical axis.

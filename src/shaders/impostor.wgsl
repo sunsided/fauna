@@ -148,7 +148,7 @@ fn fs_impostor(in: CardOut) -> @location(0) vec4<f32> {
     let share = max(sum.color.a, 1e-3);
     let baked = sum.normal / share;
     let n = normalize(turn_y(baked.xyz * 2.0 - 1.0, in.look.x) + vec3<f32>(0.0, 1e-4, 0.0));
-    var color = sum.color.rgb / share * plant_light(in.world, n, 0.5, baked.w);
+    var color = plant_shade(Look(sum.color.rgb / share, n, 0.5, 0.0, baked.w, 0.0), in.world);
     if globals.debug.x > 0.5 {
         color = mix(color, level_color(3.0) * (0.2 + dot(color, vec3<f32>(0.6))), 0.75);
     }
