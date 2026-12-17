@@ -12,7 +12,7 @@ Trees, bushes, flowers, grass, climbers and moss from a seed, for
 ## Status
 
 The crate needs `Frame::cast_shadows`, which no release of game-toolkit has yet. `Cargo.toml` takes game-toolkit
-from its branch `feature/shadow-hook` on GitHub until then.
+from its `main` branch on GitHub until then.
 
 ## Try it
 

@@ -10,8 +10,8 @@ authors = ["Markus Mayer"]
 repository = "https://github.com/sunsided/fauna"
 
 [workspace.dependencies]
-# From git, branch `feature/shadow-hook`, until `Frame::cast_shadows` is in a release.
-game-toolkit = { git = "https://github.com/sunsided/game-toolkit", branch = "feature/shadow-hook", default-features = false }
+# From git, branch `main`, until `Frame::cast_shadows` is in a release.
+game-toolkit = { git = "https://github.com/sunsided/game-toolkit", branch = "main", default-features = false }
 glam = "0.34"
 
 [workspace.lints.rust]

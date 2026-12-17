@@ -1414,7 +1414,7 @@ dependencies = [
 [[package]]
 name = "game-toolkit"
 version = "0.16.0"
-source = "git+https://github.com/sunsided/game-toolkit?branch=feature%2Fshadow-hook#3f12df702638349a154ec05a9e034dc21e9d6717"
+source = "git+https://github.com/sunsided/game-toolkit?branch=main#5f586ac431855beda717705447aeba038a4fc75b"
 dependencies = [
  "anyhow",
  "game-toolkit-assets",
@@ -1428,7 +1428,7 @@ dependencies = [
 [[package]]
 name = "game-toolkit-assets"
 version = "0.16.0"
-source = "git+https://github.com/sunsided/game-toolkit?branch=feature%2Fshadow-hook#3f12df702638349a154ec05a9e034dc21e9d6717"
+source = "git+https://github.com/sunsided/game-toolkit?branch=main#5f586ac431855beda717705447aeba038a4fc75b"
 dependencies = [
  "anyhow",
  "js-sys",
@@ -1442,7 +1442,7 @@ dependencies = [
 [[package]]
 name = "game-toolkit-core"
 version = "0.16.0"
-source = "git+https://github.com/sunsided/game-toolkit?branch=feature%2Fshadow-hook#3f12df702638349a154ec05a9e034dc21e9d6717"
+source = "git+https://github.com/sunsided/game-toolkit?branch=main#5f586ac431855beda717705447aeba038a4fc75b"
 dependencies = [
  "anyhow",
  "game-toolkit-assets",
@@ -1462,7 +1462,7 @@ dependencies = [
 [[package]]
 name = "game-toolkit-gfx"
 version = "0.16.0"
-source = "git+https://github.com/sunsided/game-toolkit?branch=feature%2Fshadow-hook#3f12df702638349a154ec05a9e034dc21e9d6717"
+source = "git+https://github.com/sunsided/game-toolkit?branch=main#5f586ac431855beda717705447aeba038a4fc75b"
 dependencies = [
  "accesskit",
  "accesskit_winit",
@@ -1480,7 +1480,7 @@ dependencies = [
 [[package]]
 name = "game-toolkit-input"
 version = "0.16.0"
-source = "git+https://github.com/sunsided/game-toolkit?branch=feature%2Fshadow-hook#3f12df702638349a154ec05a9e034dc21e9d6717"
+source = "git+https://github.com/sunsided/game-toolkit?branch=main#5f586ac431855beda717705447aeba038a4fc75b"
 dependencies = [
  "log",
  "winit",
@@ -1489,7 +1489,7 @@ dependencies = [
 [[package]]
 name = "game-toolkit-ui"
 version = "0.16.0"
-source = "git+https://github.com/sunsided/game-toolkit?branch=feature%2Fshadow-hook#3f12df702638349a154ec05a9e034dc21e9d6717"
+source = "git+https://github.com/sunsided/game-toolkit?branch=main#5f586ac431855beda717705447aeba038a4fc75b"
 dependencies = [
  "anyhow",
  "egui",
