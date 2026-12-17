@@ -30,7 +30,8 @@ meshes, then `Frame::custom` with `Plants::draw`. `Landscape` fills `Plants` wit
 
 The ground can show what each biome's floor looks like: fallen leaves, needles, soil, mud, sand, moss or bark
 chips. Give each vertex the shares from `floor::weights`, with the same ground function as the `Land`, through
-`render::floor_vertex`, and draw it with `render::floor_material`. Borders blend over a few metres.
+`render::floor_vertex`, together with the biome's grass, and draw it with `render::floor_material` and a white tint.
+Borders blend over a few metres. Where the grass is no longer drawn, the ground takes on its colour.
 
 `examples/ecs_land` runs the same with an ECS: a [sillyecs](https://crates.io/crates/sillyecs) world moves a
 walker, and a system of its keeps the `Landscape` around it. Run it with `task example:ecs`.

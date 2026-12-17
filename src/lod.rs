@@ -54,7 +54,7 @@ pub fn next_ease(ease: f32, triangles: u64, limit: u64) -> f32 {
 }
 
 /// The one or two levels of detail for a plant `pixels` high on screen, each with its share from 0
-/// to 1. `limits` are [`SWITCH`] or [`SWITCH_MESH`]. Within [`BAND`] of a switch both levels are
+/// to 1. `limits` come from [`limits_for`]. Within [`BAND`] of a switch both levels are
 /// shown: draw the first where a per-pixel noise in `0..1` is below its share, and the second where
 /// the noise is at or above the share of the first (its share is given negated). None for plants too
 /// small to draw.
