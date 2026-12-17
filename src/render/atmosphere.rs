@@ -441,7 +441,7 @@ fn scene_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
 }
 
 /// A pipeline that draws one triangle over the whole target with `entry`.
-fn full_screen(
+pub(super) fn full_screen(
     device: &wgpu::Device,
     module: &wgpu::ShaderModule,
     layouts: &[&wgpu::BindGroupLayout],

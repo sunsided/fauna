@@ -11,6 +11,7 @@ mod atmosphere;
 mod batch;
 mod cull;
 mod floor;
+mod grade;
 mod grass;
 mod impostor;
 mod landscape;
@@ -33,6 +34,7 @@ pub use atmosphere::Atmosphere;
 use batch::Batch;
 use cull::{Blend, Cells, View};
 pub use floor::{floor_material, floor_vertex};
+pub use grade::{Grade, Look};
 use grass::Lawns;
 pub use grass::{Field, LawnId};
 use impostor::Baker;
@@ -86,6 +88,8 @@ pub struct Settings {
     /// Draw a sky of scattered sunlight, and fog from the depth of each pixel ([`Atmosphere`]),
     /// rather than one colour and fog in each shader. Read by the game; `Plants` ignores it.
     pub sky: bool,
+    /// Give the picture the look of a film ([`Grade`]). Read by the game; `Plants` ignores it.
+    pub grade: bool,
     /// Show this level of detail everywhere: 0 for the finest, [`LEVELS`] for impostors.
     pub level: Option<usize>,
     /// Tint each level of detail in its own colour.
@@ -100,6 +104,7 @@ impl Default for Settings {
             triangles: 0,
             shadow_reach: 0.0,
             sky: true,
+            grade: true,
             level: None,
             show_levels: false,
         };
@@ -122,6 +127,7 @@ impl Settings {
         self.triangles = triangles;
         self.shadow_reach = shadow_reach;
         self.sky = quality != Quality::Low;
+        self.grade = quality != Quality::Low;
     }
 }
 

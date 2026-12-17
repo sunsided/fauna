@@ -37,7 +37,7 @@ pub use land::{Garden, Groundwork, Land, Nursery, Placement, Spot};
 pub use mesh::{Detail, Finish, LEVELS, PlantMesh, Vertex};
 #[cfg(feature = "toolkit")]
 pub use render::{
-    Atmosphere, Breeze, Field, Landscape, Plants, Quality, Settings, SpeciesId, Stats,
+    Atmosphere, Breeze, Field, Grade, Landscape, Look, Plants, Quality, Settings, SpeciesId, Stats,
 };
 pub use seed::{GENERATION_VERSION, Seed};
 pub use skeleton::{Organ, OrganKind, Skeleton, Stem, StemPoint};

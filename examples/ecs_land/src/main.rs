@@ -11,13 +11,15 @@
 //! Drawing stays in [`Game::render`]: it needs the [`Graphics`] and the [`Frame`], which the
 //! world does not own. It reaches the plants through `world.states`.
 //!
-//! Keys 1 to 4 choose the [`Quality`], from Low to Ultra. Smooth leaf edges (MSAA) follow it only
+//! G turns the look of a film ([`Grade`]) on and off. Keys 1 to 4 choose the [`Quality`], from Low to Ultra. Smooth leaf edges (MSAA) follow it only
 //! at start: `--quality low|medium|high|ultra`.
 //!
 //! Run it with `task example:ecs`.
 
 use fauna::render::{floor_material, floor_vertex};
-use fauna::{Biome, Finish, Floor, Landscape, Plants, Quality, Seed, Spot, biome, floor, math};
+use fauna::{
+    Biome, Finish, Floor, Grade, Landscape, Look, Plants, Quality, Seed, Spot, biome, floor, math,
+};
 use game_toolkit::prelude::{
     AppConfig, ChannelQueue, Color, Context, DirectionalLight, DirectionalShadow, Fog, Frame, Game,
     GameEvent, Graphics, Key, Lights, MaterialId, MeshId, MeshInstance, Result, run, wgpu,
@@ -141,6 +143,8 @@ struct EcsLand {
     floor: MaterialId,
     /// How much the plants may cost.
     quality: Quality,
+    /// The look of a film.
+    grade: Grade,
 }
 
 impl Game for EcsLand {
@@ -162,6 +166,7 @@ impl Game for EcsLand {
             ground: (ground, Vec2::ZERO),
             floor: floor_material(gfx),
             quality,
+            grade: Grade::new(gfx, Look::FILM),
         })
     }
 
@@ -175,6 +180,11 @@ impl Game for EcsLand {
             if let Some((plants, _)) = &mut self.world.states.flora.0 {
                 plants.settings.set_quality(self.quality);
             }
+        }
+        if ctx.input.key_pressed(Key::KeyG) {
+            let on = self.grade.look() == Look::NEUTRAL;
+            self.grade
+                .set_look(if on { Look::FILM } else { Look::NEUTRAL });
         }
         if ctx.time.delta > MAX_FRAME_TIME {
             self.world.reset_frame_context();
@@ -208,7 +218,15 @@ impl Game for EcsLand {
         painter.mesh_ex(self.ground.0, instance, self.floor);
         drop(painter);
         frame.custom(gfx, |pass| plants.draw(pass));
-        let label = format!("Quality: {:?} (keys 1 to 4)", self.quality);
+        let film = if self.grade.look() == Look::NEUTRAL {
+            "off"
+        } else {
+            "on"
+        };
+        let label = format!(
+            "Quality: {:?} (keys 1 to 4), film look {film} (G)",
+            self.quality
+        );
         let mut painter = frame.painter(gfx);
         // A shadow keeps the label readable against the bright sky.
         painter.text([18.0, 18.0], &label, 22.0, Color::rgb(0.0, 0.0, 0.0));

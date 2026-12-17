@@ -7,8 +7,8 @@ use fauna::render::LawnId;
 use fauna::render::scatter;
 use fauna::species::{self, Habit};
 use fauna::{
-    Atmosphere, Biome, Daylight, Field, Finish, Groundwork, Host, Landscape, Placement, Plants,
-    Seed, Species, SpeciesId, Surface,
+    Atmosphere, Biome, Daylight, Field, Finish, Grade, Groundwork, Host, Landscape, Look,
+    Placement, Plants, Seed, Species, SpeciesId, Surface,
 };
 use game_toolkit::prelude::{
     Color, DirectionalLight, DirectionalShadow, Fog, Frame, Graphics, HeightFog, Lights,
@@ -130,6 +130,8 @@ pub struct Stage {
     atmosphere: Atmosphere,
     /// Whether the last [`Self::light`] used [`Self::atmosphere`].
     has_sky: bool,
+    /// The look of a film, after the fog.
+    grade: Grade,
 }
 
 impl Stage {
@@ -150,6 +152,7 @@ impl Stage {
         let atmosphere = Atmosphere::new(gfx);
         Self {
             atmosphere,
+            grade: Grade::new(gfx, Look::FILM),
             has_sky: false,
             plants: Plants::new(gfx, Finish::Natural),
             shown: None,
@@ -533,6 +536,9 @@ impl Stage {
             .is_some_and(|s| s.finish == Finish::Pixel);
         self.has_sky = self.plants.settings.sky && !is_pixel;
         self.atmosphere.set_enabled(gfx, self.has_sky);
+        // Pixel art keeps the colours of its palette.
+        self.grade
+            .set_enabled(gfx, self.plants.settings.grade && !is_pixel);
         if let (true, Some(fog)) = (self.has_sky, gfx.lights.fog) {
             let daylight = Daylight {
                 sun: sky.sun,

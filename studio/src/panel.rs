@@ -471,6 +471,7 @@ fn quality(ui: &mut Ui, controls: &mut Controls, settings: &mut Settings) {
             .weak(),
     );
     toggle(ui, "Sky and fog", &mut settings.sky);
+    toggle(ui, "Film look", &mut settings.grade);
 }
 
 /// Wind, sun, haze and night.
