@@ -460,6 +460,11 @@ fn weather(ui: &mut Ui, controls: &mut Controls, settings: &mut Settings) {
         Unit::Share,
     );
     slider(ui, "Detail", &mut settings.detail, [0.25, 2.0], Unit::Share);
+    // In thousands, as the slider counts in `u32`.
+    let mut thousands = u32::try_from(settings.triangles / 1000).unwrap_or(u32::MAX);
+    if widgets::count(ui, "Triangles (thousands)", &mut thousands, [250, 8000]) {
+        settings.triangles = u64::from(thousands) * 1000;
+    }
     slider(
         ui,
         "Sun from",
