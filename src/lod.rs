@@ -13,6 +13,29 @@ pub const SWITCH: [f32; SHOWN] = [520.0, 220.0, 90.0, 4.0];
 pub const SWITCH_MESH: [f32; SHOWN - 1] = [520.0, 220.0, 8.0];
 /// The share of a switch height over which both levels blend.
 pub const BAND: f32 = 0.15;
+/// Plants lower than this in metres switch between levels where a plant this high would, though they
+/// vanish where they are too small to see. A small plant has few triangles anyway, and its switches
+/// would otherwise come within a few steps of the eye.
+pub const SMALLEST: f32 = 1.5;
+/// The switch heights in [`SWITCH`] or [`SWITCH_MESH`] for a plant `size` metres high, all but the
+/// last divided by `ease`. Give [`levels`] its height in pixels with them.
+#[must_use]
+pub fn limits_for(limits: &[f32], size: f32, ease: f32) -> [f32; SHOWN] {
+    let small = size.max(1e-3) / size.max(SMALLEST);
+    let last = limits.len().saturating_sub(1);
+    let mut mine = [0.0; SHOWN];
+    for (i, (mine, &limit)) in mine.iter_mut().zip(limits).enumerate() {
+        // Plants still vanish where they always do.
+        *mine = if i < last {
+            limit / ease.clamp(0.2, 1.0) * small
+        } else {
+            limit
+        };
+    }
+
+    mine
+}
+
 /// A renderer that keeps to a budget of `limit` triangles divides the switch heights by an ease from
 /// 0.2 to 1. This is the ease for the next frame, after one with `ease` had that many `triangles`. It changes slowly, so
 /// that nobody sees it.
@@ -27,7 +50,7 @@ pub fn next_ease(ease: f32, triangles: u64, limit: u64) -> f32 {
         return ease;
     }
 
-    wanted.clamp(ease * 0.96, ease * 1.01).clamp(0.2, 1.0)
+    wanted.clamp(ease * 0.98, ease * 1.01).clamp(0.2, 1.0)
 }
 
 /// The one or two levels of detail for a plant `pixels` high on screen, each with its share from 0
@@ -67,6 +90,29 @@ mod tests {
             assert!((share - 1.0).abs() < 1e-5, "{pixels}: {shown:?}");
         }
         assert_eq!(levels(2.0, &SWITCH), [None, None]);
+    }
+
+    #[test]
+    fn small_plants_switch_like_larger_ones_but_vanish_as_before() {
+        let flower = limits_for(&SWITCH, 0.5, 1.0);
+        let tree = limits_for(&SWITCH, 10.0, 1.0);
+        // Seen at the same distance, the flower has a tenth of the tree's pixels.
+        for level in 0..SHOWN - 1 {
+            assert!(
+                (flower[level] * 3.0 - tree[level]).abs() < 1e-3,
+                "{flower:?}"
+            );
+        }
+        assert_eq!(flower[SHOWN - 1], SWITCH[SHOWN - 1]);
+        assert_eq!(tree, SWITCH);
+        let eased = limits_for(&SWITCH, 10.0, 0.5);
+        for level in 0..SHOWN - 1 {
+            assert!(
+                (eased[level] - SWITCH[level] * 2.0).abs() < 1e-3,
+                "{eased:?}"
+            );
+        }
+        assert_eq!(eased[SHOWN - 1], SWITCH[SHOWN - 1]);
     }
 
     #[test]

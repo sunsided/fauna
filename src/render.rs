@@ -101,7 +101,7 @@ impl Default for Settings {
 }
 
 /// What the last [`Plants::prepare`] chose to draw.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Stats {
     /// Plants per level of detail. One in a transition counts for both levels.
     pub plants: [u32; SHOWN],
@@ -111,6 +111,9 @@ pub struct Stats {
     pub blades: u64,
     /// Triangles of the grass.
     pub blade_triangles: u64,
+    /// What the switch heights were divided by to keep to the triangle budget, from 0.2 to 1;
+    /// see [`crate::lod::next_ease`].
+    pub ease: f32,
 }
 
 /// A plant on the GPU. Mirrors the instance attributes in `shaders/plant.wgsl`.
@@ -437,6 +440,7 @@ impl Plants {
         self.stats = self
             .batch
             .choose(gpu, groups, (&view, horizon), settings, Blend::Dither);
+        self.stats.ease = self.ease;
         self.view = Some(view);
         self.maps = 0;
         [self.stats.blades, self.stats.blade_triangles] =

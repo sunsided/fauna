@@ -7,7 +7,7 @@ use glam::{Vec3, Vec4};
 
 use super::{Instance, Placement, Settings, variant_of};
 use crate::horizon::Horizon;
-use crate::lod::{self, BAND, SHOWN, SWITCH, SWITCH_MESH};
+use crate::lod::{self, BAND, SHOWN, SMALLEST, SWITCH, SWITCH_MESH};
 use crate::math::{self, count, float};
 
 /// The share of the reach of a species over which its plants appear.
@@ -312,7 +312,8 @@ impl Cell {
         let near = (distance - self.radius).max(1e-3);
         let pixels = |distance: f32, size: f32| size * view.scale_at(distance) * detail;
 
-        pixels(near, self.sizes[1]) < SWITCH[SHOWN - 2] / view.ease
+        // As in `lod::limits_for`, small plants switch late.
+        pixels(near, self.sizes[1].max(SMALLEST)) < SWITCH[SHOWN - 2] / view.ease
             && pixels(distance + self.radius, self.sizes[0]) >= SWITCH[SHOWN - 1] * (1.0 + BAND)
             && distance + self.radius < view.reach * (1.0 - EDGE)
             && view.sees(self.center, -self.radius)
@@ -351,18 +352,7 @@ impl Shown {
     ) {
         self.buckets
             .resize_with(self.buckets.len().max(variants * SHOWN), Vec::new);
-        let mut limits = SWITCH;
-        let limits = if has_impostor {
-            &mut limits[..]
-        } else {
-            limits[..SHOWN - 1].copy_from_slice(&SWITCH_MESH);
-            &mut limits[..SHOWN - 1]
-        };
-        // Plants still vanish where they always do.
-        let last = limits.len() - 1;
-        limits[..last]
-            .iter_mut()
-            .for_each(|limit| *limit /= view.ease);
+        let limits: &[f32] = if has_impostor { &SWITCH } else { &SWITCH_MESH };
         for cell in &cells.squares {
             let distance = view.distance(cell.center);
             let is_gone = distance - cell.radius > view.reach;
@@ -407,7 +397,9 @@ impl Shown {
         let presence = view.presence(view.distance(plant.center));
         let pixels = view.pixels(plant.center, plant.radius, plant.size) * settings.detail;
         let last = limits.len() - 1;
-        let shown = levels(pixels, settings.level, limits).into_iter().flatten();
+        let mine = lod::limits_for(limits, plant.size, view.ease);
+        let shown = levels(pixels, settings.level, &mine[..limits.len()]);
+        let shown = shown.into_iter().flatten();
         for (level, fade) in shown {
             let (level, fade) = match blend {
                 Blend::Dither => (level, if fade > 0.0 { fade.min(presence) } else { fade }),
