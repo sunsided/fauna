@@ -133,8 +133,8 @@ fn skeletons_are_finite_for_any_settings() {
 /// Counts what a [`fauna::Land`] puts where, for [`lands_are_the_same`].
 #[derive(Default)]
 struct Ledger {
-    /// The hash of all placements, square by square in the order they came.
-    words: Vec<u32>,
+    /// The placements of each stand and square, as words to hash.
+    words: std::collections::BTreeMap<(u32, [i32; 2]), Vec<u32>>,
     /// Squares with grass.
     lawns: u32,
 }
@@ -161,11 +161,11 @@ impl fauna::Garden for Ledger {
     type Lawn = ();
 
     fn place(&mut self, stand: u32, [x, z]: [i32; 2], placements: &[fauna::Placement]) {
-        self.words
-            .extend([stand, x.cast_unsigned(), z.cast_unsigned()]);
+        let words = self.words.entry((stand, [x, z])).or_default();
+        words.extend([stand, x.cast_unsigned(), z.cast_unsigned()]);
         for p in placements {
             let numbers = [p.pos.x, p.pos.y, p.pos.z, p.yaw, p.scale].map(f32::to_bits);
-            self.words.extend(numbers.into_iter().chain([p.seed]));
+            words.extend(numbers.into_iter().chain([p.seed]));
         }
     }
 
@@ -194,10 +194,7 @@ fn lands_are_the_same() {
         biome: Some(usize::from(x > 20.0)),
     };
     assert!(land.update(&mut ledger, Vec3::new(10.0, 2.0, -5.0), &ground));
-    let found = (
-        ledger.words.len(),
-        ledger.lawns,
-        hash(ledger.words.iter().copied()),
-    );
-    assert_eq!(found, (62_442, 374, 0xba33_77e9_68d8_70cb));
+    let words: Vec<u32> = ledger.words.into_values().flatten().collect();
+    let found = (words.len(), ledger.lawns, hash(words.into_iter()));
+    assert_eq!(found, (62_442, 374, 0x60eb_c73d_7f46_1acd));
 }

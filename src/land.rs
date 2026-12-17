@@ -149,8 +149,9 @@ struct Layer<S, L> {
     middle: Option<[i32; 2]>,
     /// The squares that are there. Those without plants count too.
     filled: BTreeMap<[i32; 2], Option<Hill>>,
-    /// The squares that are still missing, nearest first.
-    missing: VecDeque<[i32; 2]>,
+    /// The squares that are still missing, nearest first, with their distance as a share of the
+    /// reach.
+    missing: VecDeque<(f32, [i32; 2])>,
 }
 
 /// An endless landscape. The game gives the ground, as a function from x and z to a [`Spot`]; the
@@ -215,21 +216,27 @@ impl<S: Copy, L: Copy> Land<S, L> {
             return false;
         }
 
-        let mut left = self.budget;
-        let mut is_done = true;
-        let mut hills_changed = false;
-        for layer in &mut self.layers {
-            let moved = layer.follow(plants, eye);
-            let before = left;
-            while left > 0
-                && let Some(square) = layer.missing.pop_front()
-            {
-                left = left.saturating_sub(layer.cost());
-                layer.fill(plants, square, ground);
-            }
-            is_done &= layer.missing.is_empty();
-            hills_changed |= matches!(layer.cover, Cover::Hills) && (moved || left != before);
+        let mut hills_changed = self.layers[0].follow(plants, eye);
+        for layer in &mut self.layers[1..] {
+            layer.follow(plants, eye);
         }
+
+        // The nearest square of any layer first, so that no layer waits for the others.
+        let mut left = self.budget;
+        while left > 0
+            && let Some((i, layer)) = self
+                .layers
+                .iter_mut()
+                .enumerate()
+                .filter(|(_, layer)| !layer.missing.is_empty())
+                .min_by(|a, b| a.1.missing[0].0.total_cmp(&b.1.missing[0].0))
+            && let Some((_, square)) = layer.missing.pop_front()
+        {
+            left = left.saturating_sub(layer.cost());
+            layer.fill(plants, square, ground);
+            hills_changed |= i == 0;
+        }
+        let is_done = self.layers.iter().all(|layer| layer.missing.is_empty());
         if hills_changed {
             plants.set_hills(self.layers[0].filled.values().copied().flatten().collect());
         }
@@ -335,9 +342,10 @@ impl<S: Copy, L: Copy> Layer<S, L> {
             .filter(|s| !self.filled.contains_key(s))
             .map(|s| (self.distance(eye, s), s))
             .filter(|&(distance, _)| distance < near)
+            .map(|(distance, s)| (distance / self.reach.max(1e-3), s))
             .collect();
         missing.sort_by(|a, b| a.0.total_cmp(&b.0));
-        self.missing = missing.into_iter().map(|(_, s)| s).collect();
+        self.missing = missing.into();
 
         true
     }
@@ -557,5 +565,65 @@ mod tests {
             hash = hash.child(hill.height.to_bits());
         }
         assert_eq!((count, hash.bits()), (COUNT, 2_764_241_149));
+    }
+
+    /// Remembers which squares were covered.
+    #[derive(Default)]
+    struct Squares(Vec<(u32, [i32; 2])>);
+
+    impl Nursery for Squares {
+        type Stand = u32;
+        type Lawn = u32;
+
+        fn add_stand(&mut self, species: &Species, _: &[Seed]) -> (u32, f32) {
+            (0, if species.name == "Oak" { 12.0 } else { 0.5 })
+        }
+
+        fn set_reach(&mut self, _: u32, _: f32) {}
+
+        fn add_lawn(&mut self, _: &Species, _: Seed) -> Option<(u32, [f32; 2])> {
+            Some((1, [16.0, 90.0]))
+        }
+    }
+
+    impl Garden for Squares {
+        type Stand = u32;
+        type Lawn = u32;
+
+        fn place(&mut self, stand: u32, square: [i32; 2], _: &[Placement]) {
+            self.0.push((stand, square));
+        }
+
+        fn sow(
+            &mut self,
+            lawn: u32,
+            square: [i32; 2],
+            _: &dyn Fn(f32, f32) -> f32,
+            _: &dyn Fn(f32, f32) -> bool,
+        ) {
+            self.0.push((lawn, square));
+        }
+
+        fn unsow(&mut self, _: u32, _: [i32; 2]) {}
+    }
+
+    /// Dense flowers must not keep the grass away: the first frame covers the ground under the
+    /// camera in every layer.
+    #[test]
+    fn no_layer_waits_for_the_others() {
+        let mut squares = Squares::default();
+        let biomes = [crate::biome::meadows()];
+        let mut land = Land::new(&mut squares, &biomes, Seed(3), 300.0);
+        land.update(&mut squares, Vec3::new(1.0, 0.0, 1.0), &|_, _| Spot {
+            height: 0.0,
+            biome: Some(0),
+        });
+        let stands = biomes[0].stands.len();
+        let under = squares
+            .0
+            .iter()
+            .filter(|(_, square)| *square == [0, 0])
+            .count();
+        assert_eq!(under, stands + 1, "{:?}", squares.0);
     }
 }
