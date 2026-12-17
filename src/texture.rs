@@ -96,9 +96,49 @@ const fn texture_size(species: &Species, finish: Finish) -> u32 {
     }
 }
 
+/// The key of the textures of every species.
+const KEY: Key = Key::new(Seed(0xfa0a));
+
+/// Rows of a leaf's outline, see [`leaf_outline`].
+pub const OUTLINE: usize = 32;
+
+/// How wide the leaf picture `variant` of `species` is, in each of [`OUTLINE`] rows from its
+/// base to its tip, as a share of half the card: so that cards can be cut to the leaf.
+/// A little wider than the leaf, so that its blurred edge stays.
+#[must_use]
+pub fn leaf_outline(species: &Species, variant: u8) -> [f32; OUTLINE] {
+    let size = math::count(OUTLINE);
+    let canvas = foliage::leaf(species, variant, KEY.child(u32::from(variant)), size, false);
+    let mut half = [0.0; OUTLINE];
+    for (row, texels) in half.iter_mut().zip(canvas.texels.chunks(OUTLINE)) {
+        *row = texels
+            .iter()
+            .enumerate()
+            .filter(|(_, t)| t.alpha > 0.02)
+            .map(|(x, _)| ((float(math::count(x)) + 0.5) / float(size) * 2.0 - 1.0).abs())
+            .fold(-1.0, f32::max);
+    }
+    // One row and a texel and a half of room around the leaf.
+    let pad = 3.0 / float(size);
+    let mut padded = [0.0; OUTLINE];
+    for (i, out) in padded.iter_mut().enumerate() {
+        let near = half[i.saturating_sub(1)..(i + 2).min(OUTLINE)]
+            .iter()
+            .copied();
+        let widest = near.fold(-1.0, f32::max);
+        *out = if widest < 0.0 {
+            0.0
+        } else {
+            (widest + pad).min(1.0)
+        };
+    }
+
+    padded
+}
+
 /// The layers of `species` in `finish`, `size` texels wide.
 fn canvases(species: &Species, finish: Finish, size: u32) -> Vec<Canvas> {
-    let key = Key::new(Seed(0xfa0a));
+    let key = KEY;
     let mut layers = vec![bark::paint(&species.bark, key, size)];
     match &species.habit {
         Habit::Mushroom(growth) => {

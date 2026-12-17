@@ -141,8 +141,11 @@ fn add_card(
     let sway = math::unorm8(frame.sway(organ.pos));
     // Once for the whole organ: it is small next to the cells of the canopy.
     let sky = math::unorm8(frame.sky(organ.pos + organ.dir * organ.length * 0.5));
-    for row in 0..rows {
-        let v = float(row) / float(rows - 1);
+    let outline = match (organ.kind, &frame.outlines) {
+        (OrganKind::Leaf, Some(outlines)) => outlines.get(usize::from(organ.variant)),
+        _ => None,
+    };
+    for [v, half] in cut(outline, rows) {
         // A parabola down, shortened so that the leaf keeps its length.
         let ahead = v - shape.stalk;
         let drop = shape.droop * ahead * ahead.abs();
@@ -151,8 +154,8 @@ fn add_card(
         let up = (organ.normal + organ.dir * (2.0 * shape.droop * ahead.abs()))
             .normalize_or(organ.normal);
         for column in 0..columns {
-            let u = float(column) / float(columns - 1);
-            let aside = u * 2.0 - 1.0;
+            let aside = (float(column) / float(columns - 1) * 2.0 - 1.0) * half;
+            let u = aside * 0.5 + 0.5;
             let raise = shape.fold * aside.abs() * organ.width * 0.5;
             let pos = spine + across * (aside * organ.width * 0.5) + up * raise;
             let face = (up - across * (shape.fold * aside)).normalize_or(up);
@@ -179,6 +182,73 @@ fn add_card(
             let a = first + row * columns + column;
             mesh.quad([a, a + 1, a + columns + 1, a + columns]);
         }
+    }
+}
+
+/// Where the `rows` of a card lie from base to tip, and how wide each is as a share of the
+/// card, so that the card holds the leaf of `outline` and little else. Without an outline, or
+/// with fewer than three rows, the card stays whole.
+fn cut(outline: Option<&[f32; texture::OUTLINE]>, rows: u32) -> Vec<[f32; 2]> {
+    let even = |row: u32| float(row) / float(rows - 1);
+    let Some(outline) = outline.filter(|_| rows >= 3) else {
+        return (0..rows).map(|row| [even(row), 1.0]).collect();
+    };
+    let at = |i: usize| (float(count(i)) + 0.5) / float(count(texture::OUTLINE));
+    let widest = (0..texture::OUTLINE)
+        .max_by(|&a, &b| outline[a].total_cmp(&outline[b]))
+        .unwrap_or(0);
+    let places: Vec<f32> = if rows == 3 {
+        // The middle row where the leaf is widest.
+        vec![0.0, at(widest).clamp(0.2, 0.8), 1.0]
+    } else {
+        (0..rows).map(even).collect()
+    };
+    let width_at = |v: f32| {
+        outline[index(math::round(
+            v * float(count(texture::OUTLINE)) - 0.5,
+            count(texture::OUTLINE) - 1,
+        ))]
+    };
+    let mut halves: Vec<f32> = places.iter().map(|&v| width_at(v)).collect();
+    // Widen the rows wherever the leaf reaches past the straight edge between two of them.
+    for (i, pair) in places.windows(2).enumerate() {
+        for (j, &half) in outline.iter().enumerate() {
+            let t = (at(j) - pair[0]) / (pair[1] - pair[0]);
+            if !(0.0..=1.0).contains(&t) {
+                continue;
+            }
+            let short = half.min(1.0) - math::lerp(halves[i], halves[i + 1], t);
+            if short > 0.0 {
+                let wider = widen([halves[i], halves[i + 1]], t, short);
+                halves[i..=i + 1].copy_from_slice(&wider);
+            }
+        }
+    }
+
+    places
+        .into_iter()
+        .zip(halves)
+        .map(|(v, half)| [v, half.min(1.0)])
+        .collect()
+}
+
+/// Two rows `[a, b]` widened so that the edge between them is `short` further out at `t`, the
+/// share of the way from `a` to `b`; neither wider than the card.
+fn widen([a, b]: [f32; 2], t: f32, short: f32) -> [f32; 2] {
+    let need = math::lerp(a, b, t) + short;
+    let [a, b] = [a + short, b + short];
+    if b > 1.0 {
+        [
+            ((need - t) / (1.0 - t).max(1e-6)).clamp(a - short, 1.0),
+            1.0,
+        ]
+    } else if a > 1.0 {
+        [
+            1.0,
+            ((need - (1.0 - t)) / t.max(1e-6)).clamp(b - short, 1.0),
+        ]
+    } else {
+        [a, b]
     }
 }
 
@@ -296,5 +366,38 @@ fn cap_vertex(
         uv: pack_uv(u, v),
         wind: [0; 4],
         tint: [math::unorm8(organ.tint), 255, layer, 0],
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cut_cards_hold_their_leaves() {
+        for species in Species::presets() {
+            if !super::super::has_leaves(&species) {
+                continue;
+            }
+            let outline = texture::leaf_outline(&species, 1);
+            for rows in [3, 4, 7] {
+                let rows = cut(Some(&outline), rows);
+                for (j, &half) in outline.iter().enumerate() {
+                    let v = (float(count(j)) + 0.5) / float(count(texture::OUTLINE));
+                    let pair = rows
+                        .windows(2)
+                        .find(|pair| (pair[0][0]..=pair[1][0]).contains(&v))
+                        .expect("rows reach from base to tip");
+                    let t = (v - pair[0][0]) / (pair[1][0] - pair[0][0]);
+                    let edge = math::lerp(pair[0][1], pair[1][1], t);
+                    assert!(
+                        edge >= half.min(1.0) - 1e-4,
+                        "{}: {edge} < {half}",
+                        species.name
+                    );
+                }
+            }
+        }
+        assert_eq!(cut(None, 2), vec![[0.0, 1.0], [1.0, 1.0]]);
     }
 }
