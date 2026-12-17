@@ -29,6 +29,17 @@ pub struct Skeleton {
     pub points: Vec<StemPoint>,
     /// Leaves, petals and the like.
     pub organs: Vec<Organ>,
+    /// The ribs along all stems, as on a cactus; `None` for round stems.
+    pub ribs: Option<Ribs>,
+}
+
+/// Ribs along the stems of a [`Skeleton`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Ribs {
+    /// Their number around a stem, 3 or more.
+    pub count: u32,
+    /// The depth of the grooves between them, as a share of the radius, from 0 to 1.
+    pub depth: f32,
 }
 
 /// One stem: a trunk, a branch, a twig, a vine.

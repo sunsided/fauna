@@ -4,6 +4,7 @@
 //! `serde` a species can be stored in a file.
 
 mod bushes;
+mod cacti;
 mod climbers;
 mod flowers;
 mod ground;
@@ -11,9 +12,10 @@ mod mushrooms;
 mod trees;
 
 pub use bushes::{boxwood, fern, hazel};
+pub use cacti::{barrel_cactus, organ_pipe, saguaro};
 pub use climbers::{ivy, liana, monstera};
 pub use flowers::{daisy, lavender, poppy, sunflower, tulip};
-pub use ground::{cushion_moss, lawn, meadow, reed, sheet_moss};
+pub use ground::{bunchgrass, cushion_moss, dune_grass, lawn, meadow, reed, sheet_moss};
 pub use mushrooms::{chanterelle, fly_agaric, porcini};
 pub use trees::{birch, oak, palm, spruce, willow};
 
@@ -63,6 +65,8 @@ data! {
         Grass(Grass),
         /// Mushrooms: caps on stalks.
         Mushroom(Mushroom),
+        /// Cacti: ribbed columns with round tops.
+        Cactus(Cactus),
     }
 }
 
@@ -90,6 +94,35 @@ data! {
         pub lean: f32,
         /// How much of a cap has spots, from 0 to 1.
         pub spots: f32,
+    }
+}
+
+data! {
+    /// A cactus: a ribbed column with a round top, and arms that grow out from it and bend up. The
+    /// stems take their look from the bark, best [`BarkKind::Spiny`].
+    pub struct Cactus {
+        /// Height of the column, without its arms.
+        pub height: f32,
+        /// Share by which the height differs between plants.
+        pub height_spread: f32,
+        /// Radius of the column.
+        pub radius: f32,
+        /// Share by which the column is wider in the middle than at its foot and top, like a barrel.
+        pub swell: f32,
+        /// Number of ribs along the stems. Below 3 the stems are round.
+        pub ribs: u32,
+        /// Depth of the grooves between the ribs, as a share of the radius.
+        pub groove: f32,
+        /// Number of arms, at most.
+        pub arms: u32,
+        /// Where on the column the arms start, lowest and highest, as shares of its height.
+        pub arm_place: [f32; 2],
+        /// Radius of an arm, as a share of the column's.
+        pub arm_radius: f32,
+        /// Height that an arm reaches over its start, as a share of the column's height.
+        pub arm_length: f32,
+        /// How far the column leans.
+        pub lean: f32,
     }
 }
 
@@ -403,6 +436,9 @@ data! {
         Ringed,
         /// Fine lines, like green stems.
         Smooth,
+        /// Green skin with tufts of spines along the crest of each rib, like cacti. One tile is one
+        /// rib wide.
+        Spiny,
     }
 }
 
@@ -492,9 +528,14 @@ impl Species {
             lawn(),
             meadow(),
             reed(),
+            dune_grass(),
+            bunchgrass(),
             fly_agaric(),
             porcini(),
             chanterelle(),
+            saguaro(),
+            organ_pipe(),
+            barrel_cactus(),
         ]
     }
 }

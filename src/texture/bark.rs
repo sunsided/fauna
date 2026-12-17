@@ -57,6 +57,7 @@ pub(super) fn paint(bark: &Bark, key: Key, size: u32) -> Canvas {
         BarkKind::Furrowed | BarkKind::Scaly => 0.05,
         BarkKind::Ringed => 0.035,
         BarkKind::Papery | BarkKind::Smooth => 0.012,
+        BarkKind::Spiny => 0.02,
     };
 
     Canvas::tile(size, relief, &ramp(bark.dark, bark.light), |x, y| {
@@ -112,7 +113,34 @@ fn pattern(kind: BarkKind, key: Key, x: f32, y: f32) -> (f32, f32) {
             let lines = 0.5 + 0.5 * math::cos(x * TAU * 9.0);
             (lines, 0.55 + 0.25 * lines + 0.5 * (fine - 0.5))
         }
+        BarkKind::Spiny => spiny(key, x, y, fine),
     }
+}
+
+/// The height and the brightness of cactus skin: [`BarkKind::Spiny`].
+fn spiny(key: Key, x: f32, y: f32, fine: f32) -> (f32, f32) {
+    /// Tufts of spines along one tile.
+    const TUFTS: f32 = 4.0;
+    // The crest of the rib is at x = 0, where the tile wraps.
+    let dx = (x + 0.5).rem_euclid(1.0) - 0.5;
+    let row = (y * TUFTS).rem_euclid(1.0);
+    let dy = (row - 0.5) / TUFTS;
+    let reach = (dx * dx + dy * dy).sqrt();
+    let turn = (y * TUFTS).floor() * 1.7 + fine;
+    let angle = math::atan2(dy, dx) + turn;
+    let spine = math::smoothstep(0.86, 0.99, math::cos(angle * 4.0).abs())
+        * math::smoothstep(0.17, 0.02, reach);
+    let tuft = math::smoothstep(0.04, 0.02, reach);
+    let spines = spine.max(tuft);
+    // Fine lines down the skin, and the groove halfway between two crests.
+    let lines = 0.5 + 0.5 * math::cos(x * TAU * 6.0);
+    let crest = 1.0 - 2.0 * dx.abs();
+    let streak = noise(key.child(11), x, y, [3, 7]);
+
+    (
+        0.3 + 0.35 * crest + 0.35 * spines,
+        (0.04 + 0.06 * lines + 0.12 * (streak - 0.5) + 0.08 * fine) * (1.0 - spines) + spines,
+    )
 }
 
 /// Paint one tile of moss strands. The height says how far up each one reaches.

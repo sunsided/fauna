@@ -7,7 +7,7 @@ use glam::Vec3;
 
 /// The hashes of all presets for seed 42. If this fails on purpose, raise `GENERATION_VERSION` and
 /// copy the new numbers from the message.
-const GOLDEN: [(&str, u64); 21] = [
+const GOLDEN: [(&str, u64); 24] = [
     ("Oak", 0xac01_42c0_ee98_28ee),
     ("Birch", 0x9ab6_4862_4fb9_4423),
     ("Spruce", 0x6452_c8c5_3f02_69ad),
@@ -29,6 +29,9 @@ const GOLDEN: [(&str, u64); 21] = [
     ("Fly agaric", 0xcb19_532a_4d39_05b2),
     ("Porcini", 0x3881_a3e7_2475_c819),
     ("Chanterelle", 0x7a49_c71c_a698_741e),
+    ("Saguaro", 0x6688_d376_5c71_480e),
+    ("Organ pipe", 0x724f_f0c1_dfc5_1d0d),
+    ("Barrel cactus", 0x23bd_89e6_732e_58f2),
 ];
 
 /// FNV-1a over 32-bit words.
@@ -114,6 +117,11 @@ fn skeletons_are_finite_for_any_settings() {
                 Habit::Mushroom(m) => {
                     (m.height, m.radius, m.cap, m.lean) = (value, value, value, value);
                     (m.spread, m.size_spread, m.rise) = (value, value, value);
+                }
+                Habit::Cactus(c) => {
+                    (c.height, c.radius, c.swell, c.groove) = (value, value, value, value);
+                    (c.arm_radius, c.arm_length, c.lean) = (value, value, value);
+                    c.arm_place = [value, value];
                 }
                 Habit::Moss(_) | Habit::Grass(_) => continue,
             }

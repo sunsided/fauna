@@ -104,6 +104,10 @@ fn canvases(species: &Species, size: u32) -> Vec<Canvas> {
             layers.push(mushroom::cap(&species.palette, growth, key, size));
             layers.push(mushroom::gills(&species.palette, key, size));
         }
+        Habit::Cactus(_) => {
+            // Only the skin, once more to get a second layer.
+            layers.push(layers[0].clone());
+        }
         Habit::Moss(_) | Habit::Grass(_) => {
             // The strands, once more to get a second layer.
             layers[0] = bark::moss(&species.palette, key, size);

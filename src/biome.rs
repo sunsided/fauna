@@ -118,7 +118,22 @@ pub fn palm_grove() -> Biome {
             stand(species::boxwood(), 40.0, 0.8),
             stand(species::sunflower(), 300.0, 0.97),
         ],
-        grass: Some(species::meadow()),
+        grass: Some(species::bunchgrass()),
+        floor: Floor::Sand,
+    }
+}
+
+/// Cacti and pale grass on sand.
+#[must_use]
+pub fn desert() -> Biome {
+    Biome {
+        name: "Desert".into(),
+        stands: vec![
+            stand(species::saguaro(), 20.0, 0.6),
+            stand(species::organ_pipe(), 10.0, 0.8),
+            stand(species::barrel_cactus(), 50.0, 0.85),
+        ],
+        grass: Some(species::dune_grass()),
         floor: Floor::Sand,
     }
 }
@@ -127,6 +142,13 @@ impl Biome {
     /// All biomes that come with the crate.
     #[must_use]
     pub fn presets() -> Vec<Self> {
-        vec![woodland(), taiga(), meadows(), wetland(), palm_grove()]
+        vec![
+            woodland(),
+            taiga(),
+            meadows(),
+            wetland(),
+            palm_grove(),
+            desert(),
+        ]
     }
 }

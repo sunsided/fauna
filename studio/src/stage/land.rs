@@ -35,14 +35,17 @@ enum Kind {
     Wetland,
     /// Palms.
     PalmGrove,
+    /// Cacti.
+    Desert,
 }
 
 /// The floor of each [`Kind`], as [`fauna::Biome::presets`] has them.
-const FLOORS: [Floor; 5] = [
+const FLOORS: [Floor; 6] = [
     Floor::Litter,
     Floor::Needles,
     Floor::Soil,
     Floor::Mud,
+    Floor::Sand,
     Floor::Sand,
 ];
 
@@ -89,6 +92,8 @@ impl Land {
             Kind::Wetland
         } else if warm < 0.27 {
             Kind::Taiga
+        } else if warm > 0.56 && wet < 0.4 {
+            Kind::Desert
         } else if warm > 0.56 {
             Kind::PalmGrove
         } else if wet > 0.5 {
@@ -308,7 +313,7 @@ mod tests {
     #[test]
     fn all_biomes_occur() {
         let land = Land::new(42);
-        let mut seen = [0_u32; 5];
+        let mut seen = [0_u32; FLOORS.len()];
         for i in 0..40_u16 {
             for j in 0..40_u16 {
                 let spot = land.spot(f32::from(i) * 120.0, f32::from(j) * 120.0);

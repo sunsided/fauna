@@ -155,7 +155,7 @@ impl Detail {
             .iter()
             .map(|&i| {
                 let stem = &skeleton.stems[index(i)];
-                stem::triangles(skeleton.points_of(stem), self, thickest)
+                stem::triangles(skeleton.points_of(stem), self, thickest, skeleton.ribs)
             })
             .sum();
         let total = count(skeleton.organs.len());
@@ -169,8 +169,10 @@ impl Detail {
 
     /// The numbers of the stems to show.
     fn kept_stems(&self, skeleton: &Skeleton) -> Vec<u32> {
+        /// A plant with this few stems keeps them all: each is a large part of its shape.
+        const FEW: usize = 6;
         let mut order: Vec<_> = (0..count(skeleton.stems.len())).collect();
-        if self.stems >= 1.0 {
+        if self.stems >= 1.0 || order.len() <= FEW {
             return order;
         }
 

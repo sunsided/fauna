@@ -149,7 +149,7 @@ impl Panels {
     /// The species by kind.
     fn gallery(&self, ui: &mut Ui, controls: &mut Controls) {
         const COLUMNS: usize = 3;
-        let kinds: [Kind; 6] = [
+        let kinds: [Kind; 7] = [
             (
                 "Trees",
                 |s| matches!(&s.habit, Habit::Branching(b) if b.height >= 5.0),
@@ -159,6 +159,7 @@ impl Panels {
                 |s| matches!(&s.habit, Habit::Branching(b) if b.height < 5.0),
             ),
             ("Flowers", |s| matches!(s.habit, Habit::Flower(_))),
+            ("Cacti", |s| matches!(s.habit, Habit::Cactus(_))),
             ("Mushrooms", |s| matches!(s.habit, Habit::Mushroom(_))),
             ("Climbers", |s| matches!(s.habit, Habit::Climber(_))),
             ("Moss & grass", |s| {

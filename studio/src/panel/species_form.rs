@@ -3,7 +3,7 @@
 use egui::Ui;
 use fauna::Species;
 use fauna::species::{
-    Bark, BarkKind, Branching, Climber, Crown, Flower, Foliage, Grass, Habit, Head, Leaf,
+    Bark, BarkKind, Branching, Cactus, Climber, Crown, Flower, Foliage, Grass, Habit, Head, Leaf,
     LeafShape, Level, Moss, Mushroom, Wind,
 };
 use game_toolkit::prelude::egui;
@@ -19,19 +19,23 @@ pub fn show(ui: &mut Ui, species: &mut Species) {
         Habit::Moss(growth) => moss(ui, growth),
         Habit::Grass(growth) => grass(ui, growth),
         Habit::Mushroom(growth) => mushroom(ui, growth),
+        Habit::Cactus(growth) => cactus(ui, growth),
     }
     let has_leaves = !matches!(
         species.habit,
-        Habit::Moss(_) | Habit::Grass(_) | Habit::Mushroom(_)
+        Habit::Moss(_) | Habit::Grass(_) | Habit::Mushroom(_) | Habit::Cactus(_)
     );
     if has_leaves {
         leaf(ui, &mut species.leaf);
     }
-    if has_leaves || matches!(species.habit, Habit::Mushroom(_)) {
+    if has_leaves || matches!(species.habit, Habit::Mushroom(_) | Habit::Cactus(_)) {
         bark(ui, &mut species.bark);
     }
     colors(ui, species);
-    if !matches!(species.habit, Habit::Moss(_) | Habit::Mushroom(_)) {
+    if !matches!(
+        species.habit,
+        Habit::Moss(_) | Habit::Mushroom(_) | Habit::Cactus(_)
+    ) {
         wind(ui, &mut species.wind, has_leaves);
     }
 }
@@ -354,9 +358,11 @@ fn bark(ui: &mut Ui, bark: &mut Bark) {
         BarkKind::Scaly,
         BarkKind::Ringed,
         BarkKind::Smooth,
+        BarkKind::Spiny,
     ];
     let chosen = kinds.iter().position(|k| *k == bark.kind).unwrap_or(0);
-    bark.kind = kinds[choice(ui, &["Cracks", "Paper", "Scales", "Rings", "Plain"], chosen)];
+    let names = ["Cracks", "Paper", "Scales", "Rings", "Plain", "Spines"];
+    bark.kind = kinds[choice(ui, &names, chosen)];
     color(ui, "Light", &mut bark.light);
     color(ui, "Dark", &mut bark.dark);
     slider(ui, "Moss", &mut bark.moss, [0.0, 1.0], Unit::Share);
@@ -394,8 +400,49 @@ fn mushroom(ui: &mut Ui, growth: &mut Mushroom) {
     slider(ui, "Spots", &mut growth.spots, [0.0, 1.0], Unit::Share);
 }
 
+/// Cacti.
+fn cactus(ui: &mut Ui, growth: &mut Cactus) {
+    heading(ui, "Shape");
+    slider(ui, "Height", &mut growth.height, [0.1, 15.0], Unit::Length);
+    slider(
+        ui,
+        "Height differences",
+        &mut growth.height_spread,
+        [0.0, 0.8],
+        Unit::Share,
+    );
+    slider(ui, "Radius", &mut growth.radius, [0.02, 0.6], Unit::Length);
+    slider(ui, "Swell", &mut growth.swell, [0.0, 0.5], Unit::Share);
+    count(ui, "Ribs", &mut growth.ribs, [0, 40]);
+    slider(ui, "Grooves", &mut growth.groove, [0.0, 0.5], Unit::Share);
+    slider(ui, "Lean", &mut growth.lean, [0.0, 30.0], Unit::Angle);
+    heading(ui, "Arms");
+    count(ui, "Arms", &mut growth.arms, [0, 16]);
+    let [low, high] = &mut growth.arm_place;
+    slider(ui, "Lowest", low, [0.0, 1.0], Unit::Share);
+    slider(ui, "Highest", high, [0.0, 1.0], Unit::Share);
+    slider(
+        ui,
+        "Thickness",
+        &mut growth.arm_radius,
+        [0.2, 1.0],
+        Unit::Share,
+    );
+    slider(
+        ui,
+        "Length",
+        &mut growth.arm_length,
+        [0.0, 1.0],
+        Unit::Share,
+    );
+}
+
 /// The colours.
 fn colors(ui: &mut Ui, species: &mut Species) {
+    if matches!(species.habit, Habit::Cactus(_)) {
+        // Its colours are those of the bark.
+        return;
+    }
     heading(ui, "Colours");
     let palette = &mut species.palette;
     if matches!(species.habit, Habit::Mushroom(_)) {

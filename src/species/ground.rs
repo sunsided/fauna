@@ -152,3 +152,47 @@ pub fn reed() -> Species {
 
     grass("Reed", growth, palette, 0.5)
 }
+
+/// Tall, pale grass in sparse clumps, as on dunes.
+#[must_use]
+pub fn dune_grass() -> Species {
+    let growth = Grass {
+        density: 70.0,
+        height: 0.7,
+        height_spread: 0.45,
+        width: 0.006,
+        bend: 0.55,
+        clumping: 0.95,
+    };
+    let palette = Palette {
+        leaf: [0.70, 0.68, 0.42],
+        shade: [0.30, 0.32, 0.16],
+        accent: [0.85, 0.78, 0.52],
+        accent_share: 0.45,
+        ..Palette::default()
+    };
+
+    grass("Dune grass", growth, palette, 0.7)
+}
+
+/// Short, dry tufts with bare ground between them.
+#[must_use]
+pub fn bunchgrass() -> Species {
+    let growth = Grass {
+        density: 260.0,
+        height: 0.25,
+        height_spread: 0.4,
+        width: 0.004,
+        bend: 0.6,
+        clumping: 0.9,
+    };
+    let palette = Palette {
+        leaf: [0.72, 0.62, 0.36],
+        shade: [0.28, 0.26, 0.14],
+        accent: [0.86, 0.76, 0.50],
+        accent_share: 0.5,
+        ..Palette::default()
+    };
+
+    grass("Bunchgrass", growth, palette, 0.5)
+}

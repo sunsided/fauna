@@ -67,7 +67,7 @@ impl Specimen {
                 } => Pose::Blossom(petals.min(24), width / length, disc / length),
                 Head::Spike { .. } => Pose::Spike,
             },
-            Habit::Moss(_) => Pose::Patch,
+            Habit::Moss(_) | Habit::Cactus(_) => Pose::Patch,
             Habit::Mushroom(_) => Pose::Cap,
             Habit::Grass(_) => Pose::Blades(leaf, shade),
             Habit::Branching(_) | Habit::Climber(_) => Pose::Leaf,

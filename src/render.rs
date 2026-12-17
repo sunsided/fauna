@@ -295,7 +295,10 @@ impl Plants {
         grown: &[[PlantMesh; LEVELS]],
     ) -> SpeciesId {
         let look = self.looks.add(gfx, species, self.finish);
-        let has_impostor = matches!(species.habit, Habit::Branching(_) | Habit::Flower(_));
+        let has_impostor = matches!(
+            species.habit,
+            Habit::Branching(_) | Habit::Flower(_) | Habit::Cactus(_)
+        );
         let variants = grown
             .iter()
             .map(|meshes| {

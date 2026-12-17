@@ -1,6 +1,6 @@
 # fauna
 
-Trees, bushes, flowers, grass, climbers, moss and mushrooms from a seed, for
+Trees, bushes, flowers, grass, climbers, moss, mushrooms and cacti from a seed, for
 [game-toolkit](https://github.com/sunsided/game-toolkit) games. The same seed always gives the same plant.
 
 ![A meadow with oaks in front of wooded hills](docs/land.jpg)

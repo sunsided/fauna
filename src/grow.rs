@@ -1,6 +1,7 @@
 //! Growth: from a species and a seed to a [`Skeleton`].
 
 mod branch;
+mod cactus;
 mod climb;
 mod flower;
 mod mushroom;
@@ -41,6 +42,7 @@ pub fn grow(species: &Species, seed: Seed, host: Option<&Host<'_>>) -> Skeleton 
             climb::grow(growth, &species.leaf, key, host.unwrap_or(&flat))
         }
         Habit::Mushroom(growth) => mushroom::grow(growth, key),
+        Habit::Cactus(growth) => cactus::grow(growth, key),
         Habit::Moss(_) | Habit::Grass(_) => Skeleton::default(),
     };
     skeleton.settle_importance();
