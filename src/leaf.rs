@@ -99,7 +99,8 @@ fn pinnate(margin: f32, side: f32, y: f32, slope: f32, n: f32) -> Sample {
     Sample {
         margin,
         vein: middle.max(branch),
-        height: 0.35 + 0.5 * (off * 2.0).min(1.0) - 0.35 * middle,
+        // Soft between the veins: a sharp ridge would show as bands of light and shade.
+        height: 0.4 + 0.35 * math::smoothstep(0.0, 0.5, off) - 0.35 * middle,
     }
 }
 
@@ -183,7 +184,9 @@ fn split(splits: u32, width: f32, variant: u8, side: f32, y: f32) -> Sample {
     Sample {
         margin,
         vein: middle.max(branch),
-        height: 0.3 + (to_vein * n * 1.5).min(0.6) - 0.3 * middle,
+        // A soft rise from each vein, flat where it meets the next: a straight ramp would show
+        // as bands of light and shade.
+        height: 0.3 + 0.6 * math::smoothstep(0.0, 0.4, to_vein * n) - 0.3 * middle,
     }
 }
 

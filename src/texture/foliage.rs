@@ -11,6 +11,12 @@ use crate::species::{LeafShape, Palette, Rgb, Species};
 /// The most leaves on a sprig.
 const MAX_SPRIG: u32 = 40;
 
+/// The colour of dry leaf, sRGB.
+const DRY: Rgb = [0.55, 0.42, 0.22];
+
+/// The colour of a spot of rot, sRGB.
+const ROT: Rgb = [0.22, 0.16, 0.08];
+
 /// A leaf on a card. The card is 1 high, and its middle is at `x = 0`.
 #[derive(Clone, Copy)]
 struct Placed {
@@ -29,6 +35,7 @@ pub(super) fn leaf(species: &Species, variant: u8, key: Key, size: u32) -> Canva
     let palette = &species.palette;
     let mut colors = ramp(palette.shade, palette.leaf).to_vec();
     colors.push(palette.accent);
+    colors.push(DRY);
     if species.leaf.sprig > 1 {
         colors.push(species.bark.dark);
     }
@@ -37,6 +44,8 @@ pub(super) fn leaf(species: &Species, variant: u8, key: Key, size: u32) -> Canva
         mix(palette.shade, palette.leaf, 0.6).to_array(),
         &colors,
     );
+    // Leaves are only a little pleated between their veins.
+    canvas.relief = 0.006;
 
     if species.leaf.sprig <= 1 {
         let whole = Placed {
@@ -104,6 +113,7 @@ fn paint_leaf(canvas: &mut Canvas, species: &Species, variant: u8, placed: Place
     let size = canvas.size;
     let edge = float(size) * length;
     let paint = LeafPaint::new(species, key);
+    let wear = Wear::new(key, width, paint.needles);
     let is_sprig = species.leaf.sprig > 1;
 
     let column = |x: f32| math::round((x / card + 0.5) * float(size), size - 1);
@@ -123,7 +133,8 @@ fn paint_leaf(canvas: &mut Canvas, species: &Species, variant: u8, placed: Place
             );
             let sample = species.leaf.shape.sample(width, variant, u, v);
             let alpha = (sample.margin * edge + 0.5).clamp(0.0, 1.0);
-            canvas.blend(x, y, paint.texel(sample, alpha, v));
+            let texel = paint.texel(sample, alpha, v);
+            canvas.blend(x, y, wear.apply(texel, sample, Vec2::new(u, v), edge));
         }
     }
 }
@@ -183,7 +194,8 @@ impl LeafPaint {
         let light = if self.needles {
             0.35 + 0.65 * v
         } else {
-            0.52 + 0.22 * sample.height + 0.22 * sample.vein + 0.15 * v
+            // The relief shows through the normal map; in the colour it would look striped.
+            0.58 + 0.08 * sample.height + 0.18 * sample.vein + 0.15 * v
         };
 
         Texel {
@@ -196,6 +208,101 @@ impl LeafPaint {
                 0.85 - 0.45 * sample.vein
             },
         }
+    }
+}
+
+/// What time has done to one leaf: dry tips and edges, spots of rot, bites, and uneven colour.
+struct Wear {
+    /// Where the noise of the uneven colour comes from.
+    key: Key,
+    /// How dry the tip and the edges are, from 0 to 1.
+    dry: f32,
+    /// Spots: their middles across and along the leaf, in leaf lengths, and radii.
+    spots: Vec<(Vec2, f32)>,
+    /// Bites out of the edge, the same way.
+    bites: Vec<(Vec2, f32)>,
+}
+
+impl Wear {
+    /// The wear of the leaf at `key`, `width` leaf lengths wide. Needles only get uneven colour.
+    fn new(key: Key, width: f32, needles: bool) -> Self {
+        let key = key.child(77);
+        let chance = |i: u32| key.child(i).unit(Purpose::Chance);
+        let place = |i: u32, side: f32| {
+            let across = key.child(i).unit(Purpose::Place) * 2.0 - 1.0;
+            let along = 0.25 + 0.65 * key.child(i).unit(Purpose::Length);
+            Vec2::new(across * width * 0.5 * side, along)
+        };
+        let radius =
+            |i: u32, low: f32, high: f32| low + (high - low) * key.child(i).unit(Purpose::Radius);
+        let mut wear = Self {
+            key,
+            // Most leaves are fresh; a few are dry at the tip.
+            dry: if needles {
+                0.0
+            } else {
+                chance(1) * chance(1) * chance(2)
+            },
+            spots: Vec::new(),
+            bites: Vec::new(),
+        };
+        if needles {
+            return wear;
+        }
+        // Each picture stands for many leaves, so marks on it repeat: keep them few and small.
+        let spots = math::round(chance(3) * chance(3) * chance(3) * 3.0 - 0.5, 2);
+        wear.spots = (0..spots)
+            .map(|i| (place(10 + i, 0.6), radius(10 + i, 0.006, 0.014)))
+            .collect();
+        let bites = math::round(chance(4) * chance(4) * 3.0 - 0.6, 2);
+        wear.bites = (0..bites)
+            .map(|i| {
+                let side = if chance(20 + i) < 0.5 { -1.0 } else { 1.0 };
+                let mut at = place(20 + i, side);
+                at.x = side * width * 0.5;
+                (at, radius(20 + i, 0.04, 0.09))
+            })
+            .collect();
+
+        wear
+    }
+
+    /// `texel` with the wear, at the place `at` across and along the leaf in leaf lengths, for a
+    /// leaf `edge` texels long.
+    fn apply(&self, mut texel: Texel, sample: leaf::Sample, at: Vec2, edge: f32) -> Texel {
+        if texel.alpha <= 0.0 {
+            return texel;
+        }
+        // Light and dark patches over the leaf.
+        let patch = super::bark::noise(self.key, at.x * 0.5 + 0.5, at.y, [4, 4]);
+        texel.color *= 0.93 + 0.14 * patch;
+
+        // Dry from the tip, and in a thin band along the edge.
+        let tip = math::smoothstep(1.0 - 0.45 * self.dry, 1.0, at.y);
+        let rim = math::smoothstep(0.03, 0.0, sample.margin) * self.dry;
+        let dry = (tip + rim).min(1.0) * (0.8 + 0.4 * patch);
+        texel.color = texel.color.lerp(Vec3::from(DRY), dry.min(1.0));
+        texel.glow *= 1.0 - 0.6 * dry.min(1.0);
+
+        for &(middle, radius) in &self.spots {
+            let reach = at.distance(middle) / radius;
+            // A dark middle in a yellow ring.
+            let halo = math::smoothstep(1.8, 1.0, reach);
+            texel.color = texel.color.lerp(Vec3::from(DRY) * 1.15, halo * 0.5);
+            texel.color = texel
+                .color
+                .lerp(Vec3::from(ROT), math::smoothstep(1.0, 0.7, reach));
+            texel.glow *= 1.0 - 0.7 * halo;
+        }
+        for &(middle, radius) in &self.bites {
+            let inside = (radius - at.distance(middle)) * edge;
+            texel.alpha = texel.alpha.min((0.5 - inside).clamp(0.0, 1.0));
+            // The edge of a bite dries brown.
+            let rim = math::smoothstep(0.02, 0.0, at.distance(middle) - radius);
+            texel.color = texel.color.lerp(Vec3::from(DRY), rim * 0.7);
+        }
+
+        texel
     }
 }
 
