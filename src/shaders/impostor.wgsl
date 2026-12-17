@@ -56,6 +56,9 @@ fn card(index: u32, center: vec3<f32>, toward: vec3<f32>, place: vec4<f32>, look
     var out: CardOut;
     out.world = center + turn_y(p, look.x) * params.ball.w * place.w;
     out.clip = camera.view_proj * vec4<f32>(out.world, 1.0);
+    // The card cuts through the plant, where its own shadow falls. Light it nearer to the side
+    // that is seen.
+    out.world += toward * params.ball.w * place.w * 0.5;
     out.look = look.xy;
 
     // The triangle of pictures around this direction.
