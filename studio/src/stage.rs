@@ -7,8 +7,8 @@ use fauna::render::LawnId;
 use fauna::render::scatter;
 use fauna::species::{self, Habit};
 use fauna::{
-    Biome, Field, Finish, Groundwork, Host, Landscape, Placement, Plants, Seed, Species, SpeciesId,
-    Surface,
+    Atmosphere, Biome, Daylight, Field, Finish, Groundwork, Host, Landscape, Placement, Plants,
+    Seed, Species, SpeciesId, Surface,
 };
 use game_toolkit::prelude::{
     Color, DirectionalLight, DirectionalShadow, Fog, Frame, Graphics, HeightFog, Lights,
@@ -126,6 +126,10 @@ pub struct Stage {
     pub size: f32,
     /// The colour of the sky, from the last [`Self::light`].
     mist: [f32; 3],
+    /// The sky and its fog.
+    atmosphere: Atmosphere,
+    /// Whether the last [`Self::light`] used [`Self::atmosphere`].
+    has_sky: bool,
 }
 
 impl Stage {
@@ -143,7 +147,10 @@ impl Stage {
             (prop, mesh)
         });
 
+        let atmosphere = Atmosphere::new(gfx);
         Self {
+            atmosphere,
+            has_sky: false,
             plants: Plants::new(gfx, Finish::Natural),
             shown: None,
             floor: fauna::render::floor_material(gfx),
@@ -514,6 +521,26 @@ impl Stage {
                 }),
             }),
         };
+        self.paint_sky(gfx, sky, haze);
+    }
+
+    /// Show the sky of scattered sunlight, unless the settings or pixel art want one colour.
+    /// Call it after setting the lights: it moves their fog into the scene stage.
+    fn paint_sky(&mut self, gfx: &mut Graphics, sky: Sky, haze: f32) {
+        let is_pixel = self
+            .shown
+            .as_ref()
+            .is_some_and(|s| s.finish == Finish::Pixel);
+        self.has_sky = self.plants.settings.sky && !is_pixel;
+        self.atmosphere.set_enabled(gfx, self.has_sky);
+        if let (true, Some(fog)) = (self.has_sky, gfx.lights.fog) {
+            let daylight = Daylight {
+                sun: sky.sun,
+                haze,
+                night: sky.night,
+            };
+            self.atmosphere.update(gfx, daylight, fog);
+        }
     }
 
     /// Draw everything, and read the clock of `meter` in between.
@@ -530,6 +557,13 @@ impl Stage {
         let [r, g, b] = self.mist;
         let mut painter = frame.painter(gfx);
         painter.clear(Color::rgb(r, g, b));
+        let mut painter = if self.has_sky {
+            drop(painter);
+            self.atmosphere.draw_sky(gfx, frame);
+            frame.painter(gfx)
+        } else {
+            painter
+        };
         if self.shape().is_some() {
             drop(painter);
             self.pieces.draw(gfx, frame, self.floor);

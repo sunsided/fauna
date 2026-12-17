@@ -7,6 +7,7 @@
 //!     C --> D[draw]
 //! ```
 
+mod atmosphere;
 mod batch;
 mod cull;
 mod floor;
@@ -28,6 +29,7 @@ use crate::mesh::{Finish, LEVELS, PlantMesh};
 use crate::seed::{Key, Purpose, Seed};
 use crate::species::{Habit, Species};
 use crate::surface::Host;
+pub use atmosphere::Atmosphere;
 use batch::Batch;
 use cull::{Blend, Cells, View};
 pub use floor::{floor_material, floor_vertex};
@@ -81,6 +83,9 @@ pub struct Settings {
     /// The distance in metres up to which plants cast shadows into the shadow maps. Impostors
     /// beyond it cast a soft spot on the ground instead, which costs next to nothing.
     pub shadow_reach: f32,
+    /// Draw a sky of scattered sunlight, and fog from the depth of each pixel ([`Atmosphere`]),
+    /// rather than one colour and fog in each shader. Read by the game; `Plants` ignores it.
+    pub sky: bool,
     /// Show this level of detail everywhere: 0 for the finest, [`LEVELS`] for impostors.
     pub level: Option<usize>,
     /// Tint each level of detail in its own colour.
@@ -94,6 +99,7 @@ impl Default for Settings {
             detail: 1.0,
             triangles: 0,
             shadow_reach: 0.0,
+            sky: true,
             level: None,
             show_levels: false,
         };
@@ -115,6 +121,7 @@ impl Settings {
         self.detail = detail;
         self.triangles = triangles;
         self.shadow_reach = shadow_reach;
+        self.sky = quality != Quality::Low;
     }
 }
 

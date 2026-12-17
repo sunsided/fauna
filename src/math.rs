@@ -31,6 +31,18 @@ pub fn sin_cos(x: f32) -> (f32, f32) {
     libm::sincosf(x)
 }
 
+/// e to the power of `x`.
+#[must_use]
+pub fn exp(x: f32) -> f32 {
+    libm::expf(x)
+}
+
+/// The angle in radians, from 0 to π, whose cosine is `x`, clamped to -1 to 1.
+#[must_use]
+pub fn acos(x: f32) -> f32 {
+    libm::acosf(x.clamp(-1.0, 1.0))
+}
+
 /// The angle of the point `(x, y)` in radians, from -π to π.
 #[must_use]
 pub fn atan2(y: f32, x: f32) -> f32 {

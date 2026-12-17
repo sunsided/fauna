@@ -24,6 +24,7 @@ pub mod mesh;
 pub mod render;
 pub mod seed;
 pub mod skeleton;
+pub mod sky;
 pub mod species;
 pub mod surface;
 pub mod texture;
@@ -35,9 +36,12 @@ pub use horizon::Hill;
 pub use land::{Garden, Groundwork, Land, Nursery, Placement, Spot};
 pub use mesh::{Detail, Finish, LEVELS, PlantMesh, Vertex};
 #[cfg(feature = "toolkit")]
-pub use render::{Breeze, Field, Landscape, Plants, Quality, Settings, SpeciesId, Stats};
+pub use render::{
+    Atmosphere, Breeze, Field, Landscape, Plants, Quality, Settings, SpeciesId, Stats,
+};
 pub use seed::{GENERATION_VERSION, Seed};
 pub use skeleton::{Organ, OrganKind, Skeleton, Stem, StemPoint};
+pub use sky::Daylight;
 pub use species::Species;
 pub use surface::{Hit, Host, Surface};
 pub use texture::Textures;
