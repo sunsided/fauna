@@ -10,7 +10,7 @@ authors = ["Markus Mayer"]
 repository = "https://github.com/sunsided/fauna"
 
 [workspace.dependencies]
-game-toolkit = { version = "0.17", default-features = false }
+game-toolkit = { version = "0.18", default-features = false }
 glam = "0.34"
 
 [workspace.lints.rust]
