@@ -21,7 +21,6 @@ use crate::seed::Seed;
 use crate::skeleton::{Organ, OrganKind, Skeleton, Stem};
 use crate::species::{Habit, Species};
 use crate::surface::Host;
-use crate::texture;
 
 /// Number of meshes per plant, from the finest to the coarsest.
 pub const LEVELS: usize = 3;
@@ -225,8 +224,6 @@ struct Frame {
     neutral: u8,
     /// How much sky each place in the crown of a tree sees.
     canopy: Option<Canopy>,
-    /// The outlines of the leaf pictures, by variant, if the plant has leaves.
-    outlines: Option<[[f32; texture::OUTLINE]; 4]>,
 }
 
 impl Frame {
@@ -252,8 +249,6 @@ impl Frame {
             height: if stands { bounds[1].y.max(1e-3) } else { 0.0 },
             neutral: 128,
             canopy: is_tree.then(|| Canopy::new(skeleton, bounds)),
-            outlines: has_leaves(species)
-                .then(|| [0, 1, 2, 3].map(|variant| texture::leaf_outline(species, variant))),
         }
     }
 
@@ -285,14 +280,6 @@ impl Frame {
             0.0
         }
     }
-}
-
-/// Whether `species` has pictures of leaves, as [`texture`] paints them.
-const fn has_leaves(species: &Species) -> bool {
-    !matches!(
-        species.habit,
-        Habit::Mushroom(_) | Habit::Cactus(_) | Habit::Moss(_) | Habit::Grass(_)
-    )
 }
 
 /// A unit vector as bytes, followed by `kind`.
@@ -417,8 +404,6 @@ const fn card(kind: OrganKind, detail: &Detail, total: u32) -> Grid {
         (true, _, 0..250) => (7, 3),
         (true, _, 250..1200) => (4, 3),
         (true, _, 1200..3000) => (3, 3),
-        // Three rows without a fold: a card cut to the leaf for the same triangles.
-        (true, OrganKind::Leaf, _) => (3, 2),
         (true, ..) => (2, 3),
     }
 }
