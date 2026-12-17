@@ -145,6 +145,8 @@ struct EcsLand {
     quality: Quality,
     /// The look of a film.
     grade: Grade,
+    /// Whether the film look is wanted; the quality may still turn it off.
+    film: bool,
 }
 
 impl Game for EcsLand {
@@ -167,6 +169,7 @@ impl Game for EcsLand {
             floor: floor_material(gfx),
             quality,
             grade: Grade::new(gfx, Look::FILM),
+            film: true,
         })
     }
 
@@ -177,14 +180,12 @@ impl Game for EcsLand {
         let keys = [Key::Digit1, Key::Digit2, Key::Digit3, Key::Digit4];
         if let Some(i) = keys.iter().position(|&k| ctx.input.key_pressed(k)) {
             self.quality = Quality::ALL[i];
-            if let Some((plants, _)) = &mut self.world.states.flora.0 {
-                plants.settings.set_quality(self.quality);
-            }
         }
-        if ctx.input.key_pressed(Key::KeyG) {
-            let on = self.grade.look() == Look::NEUTRAL;
-            self.grade
-                .set_look(if on { Look::FILM } else { Look::NEUTRAL });
+        self.film ^= ctx.input.key_pressed(Key::KeyG);
+        if let Some((plants, _)) = &mut self.world.states.flora.0 {
+            plants.settings.set_quality(self.quality);
+            let on = self.film && plants.settings.grade;
+            self.grade.set_enabled(&mut ctx.gfx, on);
         }
         if ctx.time.delta > MAX_FRAME_TIME {
             self.world.reset_frame_context();
@@ -218,10 +219,10 @@ impl Game for EcsLand {
         painter.mesh_ex(self.ground.0, instance, self.floor);
         drop(painter);
         frame.custom(gfx, |pass| plants.draw(pass));
-        let film = if self.grade.look() == Look::NEUTRAL {
-            "off"
-        } else {
-            "on"
+        let film = match (self.film, self.quality) {
+            (false, _) => "off",
+            (true, Quality::Low) => "off at Low",
+            (true, _) => "on",
         };
         let label = format!(
             "Quality: {:?} (keys 1 to 4), film look {film} (G)",

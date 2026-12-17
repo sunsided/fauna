@@ -26,10 +26,14 @@ fn vs_full(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
     return vec4<f32>(x * 2.0 - 1.0, 1.0 - y * 2.0, 0.0, 1.0);
 }
 
-// A number from 0 to 1 that changes from pixel to pixel and frame to frame.
+// A number from 0 to 1 that changes from pixel to pixel and frame to frame (a PCG hash, which
+// shows no pattern at large coordinates, unlike one from `sin`).
 fn noise(p: vec2<f32>, t: f32) -> f32 {
-    let q = p + vec2<f32>(fract(t * 7.31) * 113.0, fract(t * 3.17) * 271.0);
-    return fract(sin(dot(q, vec2<f32>(12.9898, 78.233))) * 43758.547);
+    var h = u32(p.x) * 1973u + u32(p.y) * 9277u + u32(t * 60.0) * 26699u;
+    h = h * 747796405u + 2891336453u;
+    h = ((h >> ((h >> 28u) + 4u)) ^ h) * 277803737u;
+    h = (h >> 22u) ^ h;
+    return f32(h) / 4294967295.0;
 }
 
 @fragment
