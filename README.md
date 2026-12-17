@@ -1,5 +1,7 @@
 # fauna
 
+[![Built with game-toolkit](https://img.shields.io/badge/built%20with-game--toolkit-ffb85c)](https://game-toolkit.dev/)
+
 Trees, bushes, flowers, grass, climbers, moss, mushrooms and cacti from a seed, for
 [game-toolkit](https://github.com/sunsided/game-toolkit) games. The same seed always gives the same plant.
 
