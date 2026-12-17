@@ -1,0 +1,40 @@
+# The world of the ecs_land example. build.rs turns it into Rust with sillyecs-build.
+
+states:
+  - name: Flora
+    description: The plants, and the land that places them around the walker.
+
+components:
+  - name: Position
+  - name: Heading
+
+archetypes:
+  - name: Walker
+    description: Walks over the land; the camera follows it.
+    singleton: true
+    components: [Position, Heading]
+
+phases:
+  - name: FixedUpdate
+    fixed: 60 Hz
+  - name: Update
+
+systems:
+  - name: Walk
+    phase: FixedUpdate
+    stateless: true
+    fallible: false
+    outputs: [Position, Heading]
+  - name: Tend
+    phase: Update
+    stateless: true
+    fallible: false
+    inputs: [Position]
+    states:
+      - use: Flora
+        system: write
+
+worlds:
+  - name: Main
+    parallel: false
+    archetypes: [Walker]

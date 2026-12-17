@@ -12,6 +12,11 @@ tasks:
     cmds:
       - cargo run --release -p fauna-studio -- {{.CLI_ARGS}}
 
+  example:ecs:
+    desc: Walk through an endless landscape that a sillyecs world runs
+    cmds:
+      - cargo run --release -p fauna-ecs-land
+
   web:
     desc: Serve the studio at http://localhost:8080 (needs trunk)
     dir: studio

@@ -1,5 +1,5 @@
 [workspace]
-members = ["studio"]
+members = ["studio", "examples/ecs_land"]
 resolver = "3"
 
 [workspace.package]

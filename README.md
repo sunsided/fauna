@@ -28,6 +28,9 @@ Each frame: `Plants::prepare`, then `Frame::cast_shadows` with `Plants::cast_sha
 meshes, then `Frame::custom` with `Plants::draw`. `Landscape` fills `Plants` with biomes around the camera.
 `studio/src/stage.rs` shows all of it.
 
+`examples/ecs_land` runs the same with an ECS: a [sillyecs](https://crates.io/crates/sillyecs) world moves a
+walker, and a system of its keeps the `Landscape` around it. Run it with `task example:ecs`.
+
 ### With your own renderer
 
 Turn off the default features; what is left needs only `glam`, `bytemuck` and `libm`, and runs on wasm too.
