@@ -30,7 +30,7 @@ struct Params {
     motion: [f32; 4],
     /// Colour of the moss, and whether this is pixel art.
     moss: [f32; 4],
-    /// Gloss, and how far up moss grows.
+    /// Gloss, how far up moss grows, and 1 if light leaks through the shadow of its crown.
     surface: [f32; 4],
 }
 
@@ -56,6 +56,7 @@ impl Params {
         };
         let [r, g, b] = linear([0.30, 0.40, 0.12]);
         let is_pixel = finish == Finish::Pixel;
+        let has_crown = matches!(species.habit, Habit::Branching(_));
 
         Self {
             motion: [
@@ -65,7 +66,12 @@ impl Params {
                 species.bark.moss.clamp(0.0, 1.0),
             ],
             moss: [r, g, b, f32::from(is_pixel)],
-            surface: [if is_pixel { 0.0 } else { gloss }, size * 0.22, 0.0, 0.0],
+            surface: [
+                if is_pixel { 0.0 } else { gloss },
+                size * 0.22,
+                f32::from(u8::from(has_crown && !is_pixel)),
+                0.0,
+            ],
         }
     }
 }

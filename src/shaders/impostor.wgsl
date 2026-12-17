@@ -152,10 +152,12 @@ fn fs_impostor(in: CardOut) -> @location(0) vec4<f32> {
     let baked = sum.normal / share;
     let n = normalize(turn_y(baked.xyz * 2.0 - 1.0, in.look.x) + vec3<f32>(0.0, 1e-4, 0.0));
     let glow = sum.extra.r / share;
-    // The card cuts through the middle of the plant. Light the surface where the pictures saw it.
-    let near = sum.extra.g / share * 2.0 - 1.0;
+    // The card cuts through the middle of the plant. Light the surface where the pictures saw it,
+    // but no less than half the radius towards the viewer: blurred over three pictures, the depth
+    // of thin stems near the middle falls into their own shadow.
+    let near = max(sum.extra.g / share * 2.0 - 1.0, 0.5);
     let surface = in.world + in.toward.xyz * near * in.toward.w;
-    var color = plant_shade(Look(sum.color.rgb / share, n, glow, 0.0, baked.w, 0.0), surface);
+    var color = plant_shade(Look(sum.color.rgb / share, n, glow, 0.0, 0.0, 1.0, baked.w, 0.0), surface);
     if globals.debug.x > 0.5 {
         color = mix(color, level_color(3.0) * (0.2 + dot(color, vec3<f32>(0.6))), 0.75);
     }

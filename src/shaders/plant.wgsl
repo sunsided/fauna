@@ -213,9 +213,12 @@ fn fs_plant(in: PlantOut) -> @location(0) vec4<f32> {
     let view = normalize(scene.eye_time.xyz - in.world);
     let is_leaf = in.what.y > 0.5;
     let normal = select(s.normal, toward(s.normal, view), is_leaf);
-    // Coarser levels lose their highlights, so that they meet the impostor, which has none.
-    let gloss = s.gloss * (1.0 - smoothstep(0.5, 2.0, in.what.w));
-    var color = plant_shade(Look(s.color, normal, s.glow, gloss, s.sky, spread), in.world);
+    // Coarser levels lose their highlights, so that they meet the impostor, which has none. Full
+    // strength from about the gloss of ivy.
+    let fade = 1.0 - smoothstep(0.5, 2.0, in.what.w);
+    let shine = min(s.gloss * 8.0, 1.0) * fade;
+    let look = Look(s.color, normal, s.glow, s.gloss, shine, params.surface.z, s.sky, spread);
+    var color = plant_shade(look, in.world);
     if globals.debug.x > 0.5 {
         color = mix(color, level_color(in.what.w) * (0.2 + dot(color, vec3<f32>(0.6))), 0.75);
     }

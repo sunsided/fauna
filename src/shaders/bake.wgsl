@@ -12,6 +12,8 @@ fn vs_bake(in: PlantIn) -> PlantOut {
     var out: PlantOut;
     out.clip = vec4<f32>(tile.x * 2.0 - 1.0, 1.0 - tile.y * 2.0, 0.5 - 0.5 * dot(local, d), 1.0);
     out.world = in.pos;
+    // Unlike in `fs_plant`, leaves keep their normals: turned to face each picture, the impostors
+    // came out further from the meshes.
     out.normal = in.normal.xyz;
     out.uv = in.uv * UV_RANGE;
     out.tint = vec4<f32>(in.tint.xy, in.tint.w, in.wind.w);

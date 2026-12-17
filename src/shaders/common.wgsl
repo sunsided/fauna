@@ -27,8 +27,12 @@ struct Look {
     normal: vec3<f32>,
     // Share of the light that comes through to the other side.
     glow: f32,
-    // How waxy it is: 0 for matt, about 0.2 for a cactus.
+    // How waxy it is: 0 for matt, about 0.2 for a cactus. Sets how sharp the highlight is.
     gloss: f32,
+    // How strong the highlight is, from 0 to 1.
+    shine: f32,
+    // 1 if the light through leaves leaks through the shadow of the crown, see `plant_shade`.
+    leak: f32,
     // How much of the sky it sees, from 0 to 1.
     sky: f32,
     // How much the normal changes from one pixel to the next, to blur highlights that would flicker.
@@ -51,14 +55,12 @@ fn plant_shade(look: Look, world: vec3<f32>) -> vec3<f32> {
         let ahead = 1.0 + 2.0 * pow(max(dot(-view, l), 0.0), 8.0);
         // Shadow maps take leaves for opaque, but light still comes through a few layers of them:
         // less deep inside the crown, where less sky shows.
-        let glowing = max(lit, 0.6 * look.sky * look.sky);
+        let glowing = max(lit, 0.6 * look.sky * look.sky * look.leak);
         light += scene.dir_color.rgb
             * (max(sun, 0.0) * lit + through * max(0.35 - sun * 0.65, 0.0) * ahead * glowing)
             * (0.45 + 0.55 * look.sky);
-        if look.gloss > 0.0 {
-            // Full strength from about the gloss of ivy, so that fading the gloss fades the highlight.
-            let strength = min(look.gloss * 8.0, 1.0);
-            shine = scene.dir_color.rgb * lit * look.sky * strength
+        if look.shine > 0.0 {
+            shine = scene.dir_color.rgb * lit * look.sky * look.shine
                 * waxy(n, view, l, look.gloss, look.spread);
         }
     }

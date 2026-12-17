@@ -124,7 +124,7 @@ fn fs_grass(in: BladeOut) -> @location(0) vec4<f32> {
         color *= 1.0 - 0.18 * (1.0 - smoothstep(0.0, 0.35, abs(in.at.y)));
     }
     let view = normalize(scene.eye_time.xyz - in.world);
-    color = plant_shade(Look(color, toward(normalize(in.normal), view), 0.7 * v, 0.0, sky, 0.0), in.world);
+    color = plant_shade(Look(color, toward(normalize(in.normal), view), 0.7 * v, 0.0, 0.0, 0.0, sky, 0.0), in.world);
     if globals.debug.x > 0.5 {
         color = mix(color, vec3<f32>(0.2, 0.5, 0.9) * (0.2 + dot(color, vec3<f32>(0.6))), 0.75);
     }
