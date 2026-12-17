@@ -120,7 +120,8 @@ impl Looks {
     pub fn new(device: &wgpu::Device) -> Self {
         let globals = uniform_buffer(device, "fauna.globals", size_of::<Globals>());
         let samplers = [
-            sampler(device, wgpu::FilterMode::Linear, 8),
+            // More than 2x costs a sixth of the plants' time in a far forest for little gain.
+            sampler(device, wgpu::FilterMode::Linear, 2),
             sampler(device, wgpu::FilterMode::Nearest, 1),
         ];
 
