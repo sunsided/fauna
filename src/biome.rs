@@ -1,5 +1,6 @@
 //! Biomes: which plants grow together, and how densely.
 
+use crate::floor::Floor;
 use crate::species::{self, Species};
 
 /// Plants of one species in a [`Biome`].
@@ -26,6 +27,8 @@ pub struct Biome {
     pub stands: Vec<Stand>,
     /// What covers the ground between them.
     pub grass: Option<Species>,
+    /// What the ground looks like.
+    pub floor: Floor,
 }
 
 /// A stand with sizes from 70 % to 125 %.
@@ -52,6 +55,7 @@ pub fn woodland() -> Biome {
             stand(species::porcini(), 150.0, 0.9),
         ],
         grass: Some(species::lawn()),
+        floor: Floor::Litter,
     }
 }
 
@@ -68,6 +72,7 @@ pub fn taiga() -> Biome {
             stand(species::chanterelle(), 250.0, 0.9),
         ],
         grass: Some(species::lawn()),
+        floor: Floor::Needles,
     }
 }
 
@@ -84,6 +89,7 @@ pub fn meadows() -> Biome {
             stand(species::lavender(), 900.0, 0.95),
         ],
         grass: Some(species::meadow()),
+        floor: Floor::Soil,
     }
 }
 
@@ -98,6 +104,7 @@ pub fn wetland() -> Biome {
             stand(species::fern(), 500.0, 0.8),
         ],
         grass: Some(species::reed()),
+        floor: Floor::Mud,
     }
 }
 
@@ -112,6 +119,7 @@ pub fn palm_grove() -> Biome {
             stand(species::sunflower(), 300.0, 0.97),
         ],
         grass: Some(species::meadow()),
+        floor: Floor::Sand,
     }
 }
 

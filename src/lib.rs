@@ -12,6 +12,7 @@
 //! ```
 
 pub mod biome;
+pub mod floor;
 pub mod grow;
 pub mod horizon;
 pub mod land;
@@ -28,6 +29,7 @@ pub mod surface;
 pub mod texture;
 
 pub use biome::{Biome, Stand};
+pub use floor::Floor;
 pub use grow::grow;
 pub use horizon::Hill;
 pub use land::{Garden, Land, Nursery, Placement, Spot};
