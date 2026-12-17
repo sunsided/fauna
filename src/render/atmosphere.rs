@@ -16,7 +16,7 @@ use game_toolkit::prelude::{
 use glam::Vec3;
 
 use crate::math::{self, count};
-use crate::sky::{Daylight, Light};
+use crate::sky::{Daylight, LUMINANCE, Light};
 
 /// The shader.
 const WGSL: &str = include_str!("../shaders/atmosphere.wgsl");
@@ -193,13 +193,13 @@ impl Atmosphere {
     /// that height first; call it after [`Self::update`].
     pub fn light_scene(&self, lights: &mut Lights) {
         if let Some(sun) = lights.directional.as_mut() {
-            let (color, strength) = split(self.light.sun);
-            sun.color = color;
-            sun.intensity *= strength;
+            recolor(&mut sun.color, &mut sun.intensity, self.light.sun);
         }
-        let (color, strength) = split(self.light.sky);
-        lights.ambient = color;
-        lights.ambient_intensity *= strength;
+        recolor(
+            &mut lights.ambient,
+            &mut lights.ambient_intensity,
+            self.light.sky,
+        );
     }
 
     /// The colour of the horizon, linear: the colour of distant things.
@@ -479,14 +479,28 @@ fn full_screen(
     })
 }
 
-/// A linear light as an sRGB colour whose brightest channel is 1, and a strength.
-fn split(light: Vec3) -> (Color, f32) {
+/// Give a light of `color` and `intensity` the colour of `light`, and scale it by the brightness
+/// of `light`: a `light` as bright as white keeps the light as bright as it was.
+fn recolor(color: &mut Color, intensity: &mut f32, light: Vec3) {
+    let was = Vec3::new(color.r, color.g, color.b).to_array().map(linear);
+    let light = light * Vec3::from(was).dot(LUMINANCE);
     let strength = light.max_element();
     if strength <= 0.0 {
-        return (Color::rgb(0.0, 0.0, 0.0), 0.0);
+        *intensity = 0.0;
+        return;
     }
     let [r, g, b] = (light / strength).to_array().map(srgb);
-    (Color::rgb(r, g, b), strength)
+    *color = Color::rgb(r, g, b);
+    *intensity *= strength;
+}
+
+/// An sRGB colour channel in linear light.
+fn linear(c: f32) -> f32 {
+    if c <= 0.040_45 {
+        c.max(0.0) / 12.92
+    } else {
+        math::powf((c + 0.055) / 1.055, 2.4)
+    }
 }
 
 /// A linear colour channel in sRGB.
@@ -535,7 +549,25 @@ mod tests {
     }
 
     #[test]
+    fn recolor_keeps_the_brightness_of_a_white_light() {
+        let (mut color, mut intensity) = (Color::rgb(1.0, 0.95, 0.84), 1.75);
+        let before = intensity
+            * Vec3::from(Vec3::new(1.0, 0.95, 0.84).to_array().map(linear)).dot(LUMINANCE);
+        recolor(
+            &mut color,
+            &mut intensity,
+            Vec3::new(0.9, 1.0, 1.2) / Vec3::new(0.9, 1.0, 1.2).dot(LUMINANCE),
+        );
+        let after = intensity * Vec3::from([color.r, color.g, color.b].map(linear)).dot(LUMINANCE);
+        assert!((after - before).abs() < 1e-3, "{before} {after}");
+        assert!(color.b > color.r);
+        recolor(&mut color, &mut intensity, Vec3::ZERO);
+        assert!(intensity.abs() < f32::EPSILON);
+    }
+
+    #[test]
     fn srgb_matches_its_curve() {
+        assert!((linear(srgb(0.3)) - 0.3).abs() < 1e-5);
         assert!((srgb(0.0)).abs() < 1e-6);
         assert!((srgb(1.0) - 1.0).abs() < 1e-5);
         assert!((srgb(0.214_041) - 0.5).abs() < 1e-3);

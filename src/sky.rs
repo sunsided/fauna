@@ -162,7 +162,7 @@ pub struct Light {
 }
 
 /// How bright red, green and blue look (Rec. 709).
-const LUMINANCE: Vec3 = Vec3::new(0.2126, 0.7152, 0.0722);
+pub(crate) const LUMINANCE: Vec3 = Vec3::new(0.2126, 0.7152, 0.0722);
 
 /// The place of `look` in [`Daylight::sky_view`], both from 0 to 1, with the sun towards `sun`.
 /// Directions below the horizon get the horizon. Mirrored in `atmosphere.wgsl`.
