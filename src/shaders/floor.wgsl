@@ -169,8 +169,8 @@ fn mud(p: vec2<f32>, width: f32) -> Patch {
 
 // Pale sand in soft ripples across the wind.
 fn sand(p: vec2<f32>, width: f32) -> Patch {
-    let warp = fbm(p * 0.25, width * 0.25, 3, 51u) * 10.0;
-    let turn = (noise(p * 0.05, 53u) - 0.5) * 1.2;
+    let warp = fbm(p * 0.25, width * 0.25, 3, 51u) * 1.2;
+    let turn = (noise(p * 0.01, 53u) - 0.5) * 1.2;
     let across = vec2<f32>(cos(0.6 + turn), sin(0.6 + turn));
     let wave = sin(dot(p, across) * 11.0 + warp) * 0.5 + 0.5;
     let calm = smoothstep(0.3, 0.7, noise(p * 0.15, 54u));
