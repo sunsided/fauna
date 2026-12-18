@@ -19,6 +19,8 @@ const PIECE: f32 = 48.0;
 const SIZES: u32 = 5;
 /// Squares along an edge of a piece.
 const STEPS: u32 = 24;
+/// How far the hem of a piece hangs down, in squares.
+const HEM: f32 = 0.25;
 /// Pieces made per frame, at most.
 const BUDGET: usize = 2;
 
@@ -152,7 +154,9 @@ impl Land {
                 let normal =
                     Vec3::new(-slope(Vec2::X * step), 1.0, -slope(Vec2::Y * step)).normalize();
                 let is_hem = x == 0 || z == 0 || x == row - 1 || z == row - 1;
-                let drop = if is_hem { step * 1.5 } else { 0.0 };
+                // The gap to a finer piece is below a tenth of a step. A longer hem only costs: the
+                // far pieces' hems would be walls tens of metres high under the ground.
+                let drop = if is_hem { step * HEM } else { 0.0 };
                 let weights = floor::weights(&FLOORS, p.x, p.y, &|x, z| self.spot(x, z));
                 let grass = biomes[self.kind(p, height) as usize].grass.as_ref();
                 vertices.push(floor_vertex(
@@ -288,6 +292,27 @@ mod tests {
     fn floors_are_those_of_the_presets() {
         let presets: Vec<_> = fauna::Biome::presets().iter().map(|b| b.floor).collect();
         assert_eq!(presets, FLOORS);
+    }
+
+    #[test]
+    fn hems_cover_the_gaps_to_finer_pieces() {
+        let land = Land::new(7);
+        for size in 1..SIZES {
+            let step = edge(size) / float(STEPS);
+            for i in 0..20_000_u32 {
+                let a = Vec2::new(
+                    float(i % 149) * 41.3 - 3000.0,
+                    float(i / 149) * 43.7 - 3000.0,
+                );
+                for along in [Vec2::X, Vec2::Y] {
+                    let b = a + along * step;
+                    // A finer piece has a vertex in the middle of this edge.
+                    let middle = land.height(a.midpoint(b));
+                    let gap = (middle - land.height(a).midpoint(land.height(b))).abs();
+                    assert!(gap < step * HEM * 0.5, "size {size}: {gap} m at {a}");
+                }
+            }
+        }
     }
 
     #[test]
