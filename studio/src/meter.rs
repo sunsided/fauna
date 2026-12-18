@@ -45,6 +45,10 @@ pub struct Meter {
     readable: wgpu::Buffer,
     /// Frames measured.
     frames: u32,
+    /// Frames shown since the clock began, measured or not.
+    shown: u32,
+    /// When the clock began.
+    since: web_time::Instant,
     /// Milliseconds between the marks, and on the CPU, for all frames.
     total: [f32; MARKS as usize],
     /// The longest time on the CPU.
@@ -84,6 +88,8 @@ impl Meter {
             resolved: buffer(wgpu::BufferUsages::QUERY_RESOLVE | wgpu::BufferUsages::COPY_SRC),
             readable: buffer(wgpu::BufferUsages::MAP_READ),
             frames: 0,
+            shown: 0,
+            since: web_time::Instant::now(),
             total: [0.0; MARKS as usize],
             worst: 0.0,
             state: State::Idle,
@@ -114,6 +120,7 @@ impl Meter {
     pub fn collect(&mut self, gfx: &Graphics, cpu: Duration) {
         let cpu = cpu.as_secs_f32() * 1000.0;
         self.worst = self.worst.max(cpu);
+        self.shown += 1;
         if self.state == State::Recorded {
             self.state = State::Asked;
             let is_mapped = Arc::clone(&self.is_mapped);
@@ -149,9 +156,11 @@ impl Meter {
             .total
             .map(|t| t / float(count(self.frames.max(1) as usize)));
         let all = shadows + ground + plants;
+        // Not every frame is measured, so the time of a frame comes from all that were shown.
+        let frame = self.since.elapsed().as_secs_f32() * 1000.0 / float(self.shown.max(1));
 
         format!(
-            "{} frames. GPU {all:.2} ms: shadows {shadows:.2}, ground {ground:.2}, plants {plants:.2}. CPU {cpu:.2} ms, at most {:.2}",
+            "{} frames. GPU {all:.2} ms: shadows {shadows:.2}, ground {ground:.2}, plants {plants:.2}. CPU {cpu:.2} ms, at most {:.2}. A frame took {frame:.2} ms",
             self.frames, self.worst
         )
     }

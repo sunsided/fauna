@@ -283,6 +283,8 @@ impl App {
             if self.shown_for > SETTLE + *seconds {
                 println!("{}", meter.report());
                 println!("{:?}", self.stage.plants.stats());
+                let ((w, h), (sw, sh)) = (ctx.gfx.window_size(), ctx.gfx.size());
+                println!("window {w} x {h}, scene {sw} x {sh}");
                 self.measure = None;
                 ctx.quit();
             }
