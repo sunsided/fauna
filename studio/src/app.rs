@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use fauna::lod::{SWITCH, SWITCH_MESH};
 use fauna::math::float;
-use fauna::{Species, species::Habit};
+use fauna::{Finish, Species, species::Habit};
 use game_toolkit::prelude::winit::event::WindowEvent;
 use game_toolkit::prelude::{
     Context, Frame, Game, Key, MouseButton, Result, ScaleFilter, ScaleMode, Ui,
@@ -92,8 +92,9 @@ impl Game for App {
         goal.yaw = args.yaw.map_or(goal.yaw, f32::to_radians);
         goal.pitch = args.pitch.map_or(goal.pitch, f32::to_radians);
 
-        // High-DPI windows draw the scene smaller, as the quality says, and scale it up.
-        ctx.gfx.set_scale_mode(ScaleMode::Fit);
+        // High-DPI windows draw the scene smaller, as the quality says, and scale it up. Stretch,
+        // not fit: the shape matches up to rounding, and fit would leave a border pixel.
+        ctx.gfx.set_scale_mode(ScaleMode::Stretch);
         ctx.gfx.set_scale_filter(ScaleFilter::Linear);
 
         let ui = Ui::new(&ctx.gfx)?;
@@ -123,7 +124,10 @@ impl Game for App {
     }
 
     fn update(&mut self, ctx: &mut Context, dt: f32) {
-        let size = self.controls.quality.scene_size(ctx.gfx.window_size());
+        // Pixel art stays crisp: smooth scaling would blur its pixels.
+        let size = (self.controls.finish != Finish::Pixel)
+            .then(|| self.controls.quality.scene_size(ctx.gfx.window_size()))
+            .flatten();
         ctx.gfx.set_virtual_resolution(size);
         self.keys(ctx);
         self.steer(ctx);

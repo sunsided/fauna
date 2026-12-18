@@ -175,7 +175,7 @@ impl Quality {
 
     /// The size to draw the scene in for a window of `window` pixels: smaller, with the same
     /// shape, if the window has more pixels than [`Self::pixels`]. `None` for the window's own.
-    /// Give it to `Graphics::set_virtual_resolution`, with the canvas scaled to fit and smooth.
+    /// Give it to `Graphics::set_virtual_resolution`, with the canvas stretched and smooth.
     #[must_use]
     pub fn scene_size(self, window: (u32, u32)) -> Option<(u32, u32)> {
         let most = self.pixels()?;
