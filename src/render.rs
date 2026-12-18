@@ -25,7 +25,7 @@ use bytemuck::{Pod, Zeroable};
 use game_toolkit::prelude::{CustomPass, Graphics, ShadowCast, wgpu};
 use glam::Vec3;
 
-use crate::math::{count, index};
+use crate::math::{self, count, index};
 use crate::mesh::{Finish, LEVELS, PlantMesh};
 use crate::seed::{Key, Purpose, Seed};
 use crate::species::{Habit, Species};
@@ -159,6 +159,34 @@ impl Quality {
             Self::Low | Self::Medium => 1,
             Self::High | Self::Ultra => 4,
         }
+    }
+
+    /// The most pixels to draw the scene in, or `None` for all of the window. The time of a
+    /// frame grows with its pixels, and a high-DPI window can have three times those of 1080p.
+    #[must_use]
+    pub const fn pixels(self) -> Option<u32> {
+        match self {
+            Self::Low => Some(1_000_000),
+            Self::Medium => Some(1_600_000),
+            Self::High => Some(2_100_000),
+            Self::Ultra => None,
+        }
+    }
+
+    /// The size to draw the scene in for a window of `window` pixels: smaller, with the same
+    /// shape, if the window has more pixels than [`Self::pixels`]. `None` for the window's own.
+    /// Give it to `Graphics::set_virtual_resolution`, with the canvas scaled to fit and smooth.
+    #[must_use]
+    pub fn scene_size(self, window: (u32, u32)) -> Option<(u32, u32)> {
+        let most = self.pixels()?;
+        let (width, height) = (math::float(window.0), math::float(window.1));
+        let scale = (math::float(most) / (width * height)).sqrt();
+        (scale < 1.0).then(|| {
+            (
+                math::round(width * scale, window.0).max(1),
+                math::round(height * scale, window.1).max(1),
+            )
+        })
     }
 }
 
@@ -610,10 +638,10 @@ pub fn scatter(n: u32, [inner, outer]: [f32; 2], seed: Seed) -> Vec<Placement> {
             let key = key.child(i);
             let t = key.unit(Purpose::Place);
             let radius = (inner * inner + (outer * outer - inner * inner) * t).sqrt();
-            let (s, c) = crate::math::sin_cos(key.unit(Purpose::Azimuth) * crate::math::TAU);
+            let (s, c) = math::sin_cos(key.unit(Purpose::Azimuth) * math::TAU);
             Placement {
                 pos: Vec3::new(c * radius, 0.0, s * radius),
-                yaw: key.unit(Purpose::Roll) * crate::math::TAU,
+                yaw: key.unit(Purpose::Roll) * math::TAU,
                 scale: key.vary(Purpose::Length, 1.0, 0.25),
                 seed: key.bits(),
             }
@@ -624,4 +652,19 @@ pub fn scatter(n: u32, [inner, outer]: [f32; 2], seed: Seed) -> Vec<Placement> {
 /// The index of the variant that a placement uses.
 fn variant_of(placement: &Placement, variants: usize) -> usize {
     index(placement.seed % count(variants.max(1)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn scene_size_keeps_small_windows_and_the_shape_of_large_ones() {
+        assert_eq!(Quality::High.scene_size((1600, 1000)), None);
+        assert_eq!(Quality::Ultra.scene_size((5120, 2880)), None);
+
+        let (width, height) = Quality::High.scene_size((2667, 1667)).expect("too large");
+        assert!(width * height <= 2_101_000, "{width} x {height}");
+        assert!((math::float(width) / math::float(height) - 1.6).abs() < 0.01);
+    }
 }

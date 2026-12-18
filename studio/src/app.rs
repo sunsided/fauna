@@ -7,7 +7,9 @@ use fauna::lod::{SWITCH, SWITCH_MESH};
 use fauna::math::float;
 use fauna::{Species, species::Habit};
 use game_toolkit::prelude::winit::event::WindowEvent;
-use game_toolkit::prelude::{Context, Frame, Game, Key, MouseButton, Result, Ui};
+use game_toolkit::prelude::{
+    Context, Frame, Game, Key, MouseButton, Result, ScaleFilter, ScaleMode, Ui,
+};
 use glam::{Vec2, Vec3};
 
 use crate::args::Args;
@@ -90,6 +92,10 @@ impl Game for App {
         goal.yaw = args.yaw.map_or(goal.yaw, f32::to_radians);
         goal.pitch = args.pitch.map_or(goal.pitch, f32::to_radians);
 
+        // High-DPI windows draw the scene smaller, as the quality says, and scale it up.
+        ctx.gfx.set_scale_mode(ScaleMode::Fit);
+        ctx.gfx.set_scale_filter(ScaleFilter::Linear);
+
         let ui = Ui::new(&ctx.gfx)?;
         theme::install(&ui.ctx);
 
@@ -117,6 +123,8 @@ impl Game for App {
     }
 
     fn update(&mut self, ctx: &mut Context, dt: f32) {
+        let size = self.controls.quality.scene_size(ctx.gfx.window_size());
+        ctx.gfx.set_virtual_resolution(size);
         self.keys(ctx);
         self.steer(ctx);
         let start = web_time::Instant::now();
@@ -218,12 +226,14 @@ impl App {
 
     /// Move the camera's goal with the mouse.
     fn steer(&mut self, ctx: &Context) {
+        // In pixels of the scene, which can be fewer than those of the window.
         let (dx, dy) = ctx.input.mouse_delta();
+        let height = float(ctx.gfx.size().1.max(1));
         if ctx.input.mouse_held(MouseButton::Left) {
-            self.goal.turn(-dx * TURN_SPEED, dy * TURN_SPEED);
+            let turn = TURN_SPEED * float(ctx.gfx.window_size().1) / height;
+            self.goal.turn(-dx * turn, dy * turn);
         }
         if ctx.input.mouse_held(MouseButton::Right) || ctx.input.mouse_held(MouseButton::Middle) {
-            let height = float(ctx.gfx.window_size().1.max(1));
             self.goal.pan(-dx / height, dy / height);
         }
 
