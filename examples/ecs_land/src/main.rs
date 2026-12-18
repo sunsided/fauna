@@ -22,7 +22,8 @@ use fauna::{
 };
 use game_toolkit::prelude::{
     AppConfig, ChannelQueue, Color, Context, DirectionalLight, DirectionalShadow, Fog, Frame, Game,
-    GameEvent, Graphics, Key, Lights, MaterialId, MeshId, MeshInstance, Result, run, wgpu,
+    GameEvent, Graphics, Key, Lights, MaterialId, MeshId, MeshInstance, Result, ScaleFilter,
+    ScaleMode, run, wgpu,
 };
 use glam::{Mat4, Vec2, Vec3};
 
@@ -152,6 +153,10 @@ struct EcsLand {
 impl Game for EcsLand {
     fn init(ctx: &mut Context) -> Result<Self> {
         let gfx = &mut ctx.gfx;
+        // A window with more pixels than the quality allows draws the scene smaller, and
+        // stretches it: the shape matches up to rounding, and a fit would leave a border pixel.
+        gfx.set_scale_mode(ScaleMode::Stretch);
+        gfx.set_scale_filter(ScaleFilter::Linear);
         let mut plants = Plants::new(gfx, Finish::Natural);
         let quality = quality_arg();
         plants.settings.set_quality(quality);
@@ -182,6 +187,8 @@ impl Game for EcsLand {
             self.quality = Quality::ALL[i];
         }
         self.film ^= ctx.input.key_pressed(Key::KeyG);
+        let size = self.quality.scene_size(ctx.gfx.window_size());
+        ctx.gfx.set_virtual_resolution(size);
         if let Some((plants, _)) = &mut self.world.states.flora.0 {
             plants.settings.set_quality(self.quality);
             let on = self.film && plants.settings.grade;
@@ -228,10 +235,13 @@ impl Game for EcsLand {
             "Quality: {:?} (keys 1 to 4), film look {film} (G)",
             self.quality
         );
+        // The label is drawn with the scene, so it shrinks with it to keep its size in the window.
+        let scale = math::float(gfx.size().1) / math::float(gfx.window_size().1.max(1));
         let mut painter = frame.painter(gfx);
         // A shadow keeps the label readable against the bright sky.
-        painter.text([18.0, 18.0], &label, 22.0, Color::rgb(0.0, 0.0, 0.0));
-        painter.text([16.0, 16.0], &label, 22.0, Color::rgb(1.0, 1.0, 1.0));
+        let (at, shadow, size) = (16.0 * scale, 18.0 * scale, 22.0 * scale);
+        painter.text([shadow, shadow], &label, size, Color::rgb(0.0, 0.0, 0.0));
+        painter.text([at, at], &label, size, Color::rgb(1.0, 1.0, 1.0));
     }
 }
 
