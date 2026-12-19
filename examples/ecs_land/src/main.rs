@@ -97,6 +97,10 @@ const EYES: f32 = 1.7;
 const GROUND: f32 = 900.0;
 /// Squares along an edge of the ground mesh, 6 m each.
 const CELLS: u32 = 300;
+/// Pieces along an edge of the ground. The toolkit leaves out the pieces that the camera or a
+/// shadow map does not see, which it cannot do with parts of one mesh.
+const PIECES: u32 = 6;
+const _: () = assert!(CELLS.is_multiple_of(PIECES));
 /// Longer frames reset the world's clock instead of catching up.
 const MAX_FRAME_TIME: std::time::Duration = std::time::Duration::from_millis(250);
 /// The colour of the sky and the fog.
@@ -145,8 +149,8 @@ impl ApplyTendSystem for TendSystem {
 struct EcsLand {
     /// Everything that changes.
     world: World,
-    /// The ground around the walker, and the middle it was made for.
-    ground: (MeshId, Vec2),
+    /// The pieces of the ground around the walker, and the middle they were made for.
+    ground: (Vec<MeshId>, Vec2),
     /// The look of the ground.
     floor: MaterialId,
     /// How much the plants may cost.
@@ -232,7 +236,9 @@ impl Game for EcsLand {
         let mut painter = frame.painter(gfx);
         painter.clear(Color::rgb(r, g, b));
         let instance = MeshInstance::new(Mat4::IDENTITY.to_cols_array_2d(), [1.0; 4]);
-        painter.mesh_ex(self.ground.0, instance, self.floor);
+        for &piece in &self.ground.0 {
+            painter.mesh_ex(piece, instance, self.floor);
+        }
         drop(painter);
         frame.custom(gfx, |pass| plants.draw(pass));
         let film = match (self.film, self.quality) {
@@ -269,7 +275,9 @@ impl EcsLand {
 
         let middle = (Vec2::new(at.x, at.z) / 300.0).round() * 300.0;
         if middle != self.ground.1 {
-            gfx.remove_mesh(self.ground.0);
+            for &piece in &self.ground.0 {
+                gfx.remove_mesh(piece);
+            }
             self.ground = (ground(gfx, middle), middle);
         }
     }
@@ -307,36 +315,44 @@ fn biomes() -> [Biome; 2] {
     [biome::woodland(), biome::meadows()]
 }
 
-/// A square of ground around `middle`, with the floors of the biomes.
-fn ground(gfx: &mut Graphics, middle: Vec2) -> MeshId {
-    let (n, step) = (CELLS, 2.0 * GROUND / math::float(CELLS));
+/// A square of ground around `middle`, with the floors of the biomes, as [`PIECES`] by
+/// [`PIECES`] meshes.
+fn ground(gfx: &mut Graphics, middle: Vec2) -> Vec<MeshId> {
+    let (n, step) = (CELLS / PIECES, 2.0 * GROUND / math::float(CELLS));
     let biomes = biomes();
     let floors: Vec<Floor> = biomes.iter().map(|biome| biome.floor).collect();
-    let mut vertices = Vec::new();
-    for j in 0..=n {
-        for i in 0..=n {
-            let x = middle.x - GROUND + math::float(i) * step;
-            let z = middle.y - GROUND + math::float(j) * step;
-            let slope = Vec3::new(
-                hills(x - 0.5, z) - hills(x + 0.5, z),
-                1.0,
-                hills(x, z - 0.5) - hills(x, z + 0.5),
-            );
-            vertices.push(floor_vertex(
-                [x, hills(x, z), z],
-                slope.normalize().to_array(),
-                floor::weights(&floors, x, z, &spot),
-                spot(x, z).biome.and_then(|b| biomes[b].grass.as_ref()),
-            ));
-        }
-    }
+    // The vertex `i` squares east and `j` south of the ground's corner. Pieces that meet share
+    // these numbers, so their edges are the same and leave no gaps.
+    let vertex = |i: u32, j: u32| {
+        let x = middle.x - GROUND + math::float(i) * step;
+        let z = middle.y - GROUND + math::float(j) * step;
+        let slope = Vec3::new(
+            hills(x - 0.5, z) - hills(x + 0.5, z),
+            1.0,
+            hills(x, z - 0.5) - hills(x, z + 0.5),
+        );
+        floor_vertex(
+            [x, hills(x, z), z],
+            slope.normalize().to_array(),
+            floor::weights(&floors, x, z, &spot),
+            spot(x, z).biome.and_then(|b| biomes[b].grass.as_ref()),
+        )
+    };
     let row = n + 1;
     let indices: Vec<u32> = (0..n)
         .flat_map(|j| (0..n).map(move |i| j * row + i))
         .flat_map(|k| [k, k + row, k + 1, k + 1, k + row, k + row + 1])
         .collect();
+    let mut pieces = Vec::new();
+    for (east, south) in (0..PIECES).flat_map(|south| (0..PIECES).map(move |east| (east, south))) {
+        let vertices: Vec<_> = (0..=n)
+            .flat_map(|j| (0..=n).map(move |i| (east * n + i, south * n + j)))
+            .map(|(i, j)| vertex(i, j))
+            .collect();
+        pieces.push(gfx.create_mesh(&vertices, &indices));
+    }
 
-    gfx.create_mesh(&vertices, &indices)
+    pieces
 }
 
 /// The quality named after `--quality`, or the default.
