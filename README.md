@@ -13,6 +13,8 @@ Trees, bushes, flowers, grass, climbers, moss, mushrooms and cacti from a seed, 
 
 ## Try it
 
+The studio runs in the browser at <https://sunsided.github.io/fauna/>. Or run it here:
+
 ```sh
 task run                              # the studio
 task run -- --scene land              # endless land: WASD to travel, Shift to go faster
