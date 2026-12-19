@@ -227,8 +227,9 @@ impl<S: Copy, L: Copy> Land<S, L> {
 }
 
 /// A [`Land`] that grows its species one at a time, so that a game can keep drawing while it
-/// loads: call [`Self::step`] once a frame until it returns `true`, then [`Self::finish`].
-/// Meanwhile [`Self::land_mut`] can already follow the camera with what is grown.
+/// loads: call [`Self::step`] once a frame until it returns `true`. Meanwhile [`Self::land_mut`]
+/// can already follow the camera with what is grown. [`Self::finish`] then gives the land; a game
+/// may as well keep the groundwork, whose steps do nothing once all is grown.
 pub struct Groundwork<S, L> {
     /// The biomes.
     biomes: Vec<Biome>,

@@ -5,8 +5,11 @@
 //! meadows, and the camera follows it:
 //!
 //! - **Walk** moves the walker over the hills, 60 times a second.
-//! - **Tend** gives the walker's place to the [`Landscape`] in the world's `Flora` state, once per
-//!   frame. The land then adds the plants around the walker to [`Plants`] and removes those behind.
+//! - **Tend** gives the walker's place to the land in the world's `Flora` state, once per frame.
+//!   The land then adds the plants around the walker to [`Plants`] and removes those behind.
+//!
+//! The land grows its species one a frame in [`Game::update`], which has the GPU, those of the
+//! biome around the walker first. Their plants show as soon as they are grown.
 //!
 //! Drawing stays in [`Game::render`]: it needs the [`Graphics`] and the [`Frame`], which the
 //! world does not own. It reaches the plants through `world.states`.
@@ -16,9 +19,10 @@
 //!
 //! Run it with `task example:ecs`.
 
-use fauna::render::{floor_material, floor_vertex};
+use fauna::render::{LawnId, floor_material, floor_vertex};
 use fauna::{
-    Biome, Finish, Floor, Grade, Landscape, Look, Plants, Quality, Seed, Spot, biome, floor, math,
+    Biome, Finish, Floor, Grade, Groundwork, Landscape, Look, Plants, Quality, Seed, SpeciesId,
+    Spot, biome, floor, math,
 };
 use game_toolkit::prelude::{
     AppConfig, ChannelQueue, Color, Context, DirectionalLight, DirectionalShadow, Fog, Frame, Game,
@@ -66,10 +70,12 @@ where
     }
 }
 
-/// The plants, and the land that places them around the walker. Empty until [`Game::init`] has
-/// the GPU to grow them with; sillyecs wants states it can make on its own.
+/// The plants, and the land that places them around the walker. The land is kept as
+/// [`Groundwork`]: it follows the walker with the species grown so far, and there is nothing left
+/// to do once all are. Empty until [`Game::init`] has the GPU for the plants; sillyecs wants
+/// states it can make on its own.
 #[derive(Default)]
-pub struct FloraState(Option<(Plants, Landscape)>);
+pub struct FloraState(Option<(Plants, Groundwork<SpeciesId, LawnId>)>);
 
 impl std::fmt::Debug for FloraState {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -128,8 +134,9 @@ impl ApplyWalkSystem for WalkSystem {
 
 impl ApplyTendSystem for TendSystem {
     fn apply_single(&mut self, flora: &mut FloraState, position: &PositionComponent) {
-        if let Some((plants, landscape)) = &mut flora.0 {
-            landscape.update(plants, **position + Vec3::Y * EYES, &spot);
+        if let Some((plants, land)) = &mut flora.0 {
+            land.land_mut()
+                .update(plants, **position + Vec3::Y * EYES, &spot);
         }
     }
 }
@@ -160,9 +167,9 @@ impl Game for EcsLand {
         let mut plants = Plants::new(gfx, Finish::Natural);
         let quality = quality_arg();
         plants.settings.set_quality(quality);
-        let biomes = biomes();
-        let landscape = Landscape::new(gfx, &mut plants, &biomes, Seed(7), REACH);
-        let states = MainWorldStates::new(FloraState(Some((plants, landscape))));
+        let mut land = Groundwork::new(&biomes(), Seed(7), REACH);
+        land.nearest_first(Vec2::ZERO, &spot);
+        let states = MainWorldStates::new(FloraState(Some((plants, land))));
         let mut world = World::new(&(), states, ChannelQueue::new());
         let start = Vec3::new(0.0, hills(0.0, 0.0), 0.0);
         world.spawn_walker_with(PositionComponent::new(start), HeadingComponent::new(0.6))?;
@@ -189,7 +196,9 @@ impl Game for EcsLand {
         self.film ^= ctx.input.key_pressed(Key::KeyG);
         let size = self.quality.scene_size(ctx.gfx.window_size());
         ctx.gfx.set_virtual_resolution(size);
-        if let Some((plants, _)) = &mut self.world.states.flora.0 {
+        if let Some((plants, land)) = &mut self.world.states.flora.0 {
+            // One species a frame, so that the window keeps answering while the land grows.
+            Landscape::grow(land, &ctx.gfx, plants);
             plants.settings.set_quality(self.quality);
             let on = self.film && plants.settings.grade;
             self.grade.set_enabled(&mut ctx.gfx, on);

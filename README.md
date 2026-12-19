@@ -38,7 +38,8 @@ chips. Give each vertex the shares from `floor::weights`, with the same ground f
 Borders blend over a few metres. Where the grass is no longer drawn, the ground takes on its colour.
 
 `examples/ecs_land` runs the same with an ECS: a [sillyecs](https://crates.io/crates/sillyecs) world moves a
-walker, and a system of its keeps the `Landscape` around it. Run it with `task example:ecs`.
+walker, and a system of its keeps the land around it. It grows its species while it runs, those around the
+walker first. Run it with `task example:ecs`.
 
 ### With your own renderer
 
