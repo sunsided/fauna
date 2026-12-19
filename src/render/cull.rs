@@ -3,7 +3,7 @@
 use std::ops::Range;
 
 use game_toolkit::prelude::{Camera, Graphics, Mat4};
-use glam::{Vec3, Vec4};
+use glam::{Vec2, Vec3, Vec4};
 
 use super::{Instance, Placement, Settings, variant_of};
 use crate::horizon::Horizon;
@@ -181,6 +181,8 @@ struct Plant {
     size: f32,
     /// Its variant.
     variant: usize,
+    /// How dark its spot of shade is, from 0 to 1: see [`Instance::level`].
+    spot: f32,
     /// Its data for the GPU, without the fade and the level.
     instance: Instance,
 }
@@ -204,6 +206,7 @@ impl Plant {
             half: (high - low) * 0.5 * placement.scale,
             size: (high - low).max_element() * placement.scale,
             variant,
+            spot: 1.0,
             instance: Instance {
                 pos: placement.pos.to_array(),
                 scale: placement.scale,
@@ -216,6 +219,42 @@ impl Plant {
     }
 }
 
+impl Plant {
+    /// [`Instance::level`] for this plant in `level`.
+    fn level(&self, level: usize) -> f32 {
+        if level == SHOWN - 1 {
+            self.spot
+        } else {
+            float(count(level))
+        }
+    }
+}
+
+/// How dark the spots of shade of `plants` that stand together are: none where their crowns cover
+/// most of the ground, as in a wood. There the ground hardly shows, and a flat spot on a slope would
+/// float in front of the crowns below it.
+fn spot(plants: &[Plant]) -> f32 {
+    let xz = |v: Vec3| Vec2::new(v.x, v.z);
+    let low = plants
+        .iter()
+        .map(|p| xz(p.center - p.half))
+        .reduce(Vec2::min);
+    let high = plants
+        .iter()
+        .map(|p| xz(p.center + p.half))
+        .reduce(Vec2::max);
+    let Some((low, high)) = low.zip(high) else {
+        return 1.0;
+    };
+    let ground = (high - low).max(Vec2::splat(1.0));
+    let crowns: f32 = plants
+        .iter()
+        .map(|p| p.half.x * p.half.z * std::f32::consts::PI)
+        .sum();
+
+    1.0 - math::smoothstep(0.35, 0.6, crowns / (ground.x * ground.y))
+}
+
 impl Cells {
     /// Sort the plants at `placements`. `bounds` are the boxes around the variants.
     pub fn new(placements: &[Placement], bounds: &[[Vec3; 2]]) -> Self {
@@ -226,6 +265,10 @@ impl Cells {
         let Some(low) = plants.iter().map(|p| p.center).reduce(Vec3::min) else {
             return Self::default();
         };
+        let spot = spot(&plants);
+        for plant in &mut plants {
+            plant.spot = spot;
+        }
         let high = plants
             .iter()
             .map(|p| p.center)
@@ -389,7 +432,7 @@ impl Shown {
                 let fade = view.presence(view.distance(plant.center));
                 (fade > 0.0).then_some(Instance {
                     fade,
-                    level: float(count(SHOWN - 1)),
+                    level: plant.level(SHOWN - 1),
                     ..plant.instance
                 })
             });
@@ -466,7 +509,7 @@ impl Shown {
             if fade != 0.0 {
                 let instance = Instance {
                     fade,
-                    level: float(count(level)),
+                    level: plant.level(level),
                     ..plant.instance
                 };
                 self.buckets[plant.variant * SHOWN + level].push(instance);

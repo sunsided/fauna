@@ -210,7 +210,8 @@ fn vs_spot(@builtin(vertex_index) index: u32, @location(5) place: vec4<f32>, @lo
     let radius = params.ball.w * place.w * 0.8;
     // Small plants would only make dots.
     let size = smoothstep(0.6, 2.0, radius);
-    out.dark = (1.0 - shaded) * 0.6 * start * size * f32(sun.y > 0.05);
+    // `look.w`: how dark the spot is, 0 in a closed wood (`Instance::level`).
+    out.dark = (1.0 - shaded) * 0.6 * start * size * look.w * f32(sun.y > 0.05);
 
     // Along the ground, away from the sun, and longer the lower it is.
     let height = center.y - place.y;

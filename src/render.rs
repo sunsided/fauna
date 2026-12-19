@@ -240,7 +240,8 @@ struct Instance {
     fade: f32,
     /// A random number from 0 to 1.
     random: f32,
-    /// The level of detail, for the debug view.
+    /// The level of detail, for the debug view. Impostors show theirs without it, and carry the
+    /// darkness of their spot of shade instead: 0 in a closed wood, whose ground the crowns hide.
     level: f32,
 }
 
