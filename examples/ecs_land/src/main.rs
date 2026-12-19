@@ -21,13 +21,13 @@
 
 use fauna::render::{LawnId, floor_material, floor_vertex};
 use fauna::{
-    Biome, Finish, Floor, Grade, Groundwork, Landscape, Look, Plants, Quality, Seed, SpeciesId,
-    Spot, biome, floor, math,
+    Atmosphere, Biome, Daylight, Finish, Floor, Grade, Groundwork, Landscape, Look, Occlusion,
+    Plants, Quality, Seed, SpeciesId, Spot, biome, floor, math,
 };
 use game_toolkit::prelude::{
     AppConfig, ChannelQueue, Color, Context, DirectionalLight, DirectionalShadow, Fog, Frame, Game,
-    GameEvent, Graphics, Key, Lights, MaterialId, MeshId, MeshInstance, Result, ScaleFilter,
-    ScaleMode, run, wgpu,
+    GameEvent, Graphics, HeightFog, Key, Lights, MaterialId, MeshId, MeshInstance, Result,
+    ScaleFilter, ScaleMode, Tonemap, run, wgpu,
 };
 use glam::{Mat4, Vec2, Vec3};
 
@@ -103,8 +103,13 @@ const PIECES: u32 = 6;
 const _: () = assert!(CELLS.is_multiple_of(PIECES));
 /// Longer frames reset the world's clock instead of catching up.
 const MAX_FRAME_TIME: std::time::Duration = std::time::Duration::from_millis(250);
-/// The colour of the sky and the fog.
+/// The colour of the sky and the fog, where the sky of scattered sunlight cannot be drawn.
 const MIST: [f32; 3] = [0.66, 0.74, 0.70];
+
+/// The direction towards the sun: in the afternoon, about 28° up, so that shadows are long.
+fn sun() -> Vec3 {
+    Vec3::new(0.55, 0.47, 0.69).normalize()
+}
 
 /// Rolling hills; woodland where [`wild`] is high, meadows elsewhere.
 fn spot(x: f32, z: f32) -> Spot {
@@ -159,6 +164,10 @@ struct EcsLand {
     grade: Grade,
     /// Whether the film look is wanted; the quality may still turn it off.
     film: bool,
+    /// The sky of scattered sunlight, and the fog that takes its colours.
+    atmosphere: Atmosphere,
+    /// Shade where things meet.
+    occlusion: Occlusion,
 }
 
 impl Game for EcsLand {
@@ -178,6 +187,15 @@ impl Game for EcsLand {
         let start = Vec3::new(0.0, hills(0.0, 0.0), 0.0);
         world.spawn_walker_with(PositionComponent::new(start), HeadingComponent::new(0.6))?;
         let ground = ground(gfx, Vec2::ZERO);
+        // Before the sky, so that the fog lies over it.
+        let occlusion = Occlusion::new(gfx);
+        let atmosphere = Atmosphere::new(gfx);
+        atmosphere.set_enabled(gfx, true);
+        gfx.tonemap = Tonemap {
+            bloom_threshold: 1.5,
+            bloom_strength: 0.07,
+            ..Tonemap::default()
+        };
 
         Ok(Self {
             world,
@@ -186,10 +204,12 @@ impl Game for EcsLand {
             quality,
             grade: Grade::new(gfx, Look::FILM),
             film: true,
+            atmosphere,
+            occlusion,
         })
     }
 
-    fn update(&mut self, ctx: &mut Context, _dt: f32) {
+    fn update(&mut self, ctx: &mut Context, dt: f32) {
         if ctx.input.key_pressed(Key::Escape) {
             ctx.quit();
         }
@@ -198,6 +218,9 @@ impl Game for EcsLand {
             self.quality = Quality::ALL[i];
         }
         self.film ^= ctx.input.key_pressed(Key::KeyG);
+        if let Some((plants, _)) = &mut self.world.states.flora.0 {
+            ctx.gfx.tonemap.exposure = plants.exposure(dt);
+        }
         let size = self.quality.scene_size(ctx.gfx.window_size());
         ctx.gfx.set_virtual_resolution(size);
         if let Some((plants, land)) = &mut self.world.states.flora.0 {
@@ -206,6 +229,8 @@ impl Game for EcsLand {
             plants.settings.set_quality(self.quality);
             let on = self.film && plants.settings.grade;
             self.grade.set_enabled(&mut ctx.gfx, on);
+            self.occlusion
+                .set_enabled(&mut ctx.gfx, plants.settings.occlusion);
         }
         if ctx.time.delta > MAX_FRAME_TIME {
             self.world.reset_frame_context();
@@ -233,11 +258,15 @@ impl Game for EcsLand {
         plants.prepare(gfx);
         frame.cast_shadows(gfx, |cast| plants.cast_shadows(cast));
         let [r, g, b] = MIST;
+        let canopy = plants.canopy(gfx);
         let mut painter = frame.painter(gfx);
         painter.clear(Color::rgb(r, g, b));
+        drop(painter);
+        self.atmosphere.draw_sky(gfx, frame);
+        let mut painter = frame.painter(gfx);
         let instance = MeshInstance::new(Mat4::IDENTITY.to_cols_array_2d(), [1.0; 4]);
         for &piece in &self.ground.0 {
-            painter.mesh_ex(piece, instance, self.floor);
+            painter.mesh_textured(piece, instance, self.floor, canopy);
         }
         drop(painter);
         frame.custom(gfx, |pass| plants.draw(pass));
@@ -272,6 +301,15 @@ impl EcsLand {
         gfx.camera3d.near = 0.1;
         gfx.camera3d.far = GROUND + 300.0;
         light(gfx, eye, ahead);
+        if let Some(fog) = gfx.lights.fog {
+            let daylight = Daylight {
+                sun: sun(),
+                haze: 1.0,
+                night: false,
+            };
+            self.atmosphere.update(gfx, daylight, fog);
+            self.atmosphere.light_scene(&mut gfx.lights);
+        }
 
         let middle = (Vec2::new(at.x, at.z) / 300.0).round() * 300.0;
         if middle != self.ground.1 {
@@ -295,7 +333,7 @@ fn light(gfx: &mut Graphics, eye: Vec3, ahead: Vec3) {
         ambient: Color::rgb(0.80, 0.90, 1.0),
         ambient_intensity: 0.6,
         directional: Some(DirectionalLight {
-            direction: Vec3::new(0.5, 0.7, 0.4).normalize().to_array(),
+            direction: sun().to_array(),
             color: Color::rgb(1.0, 0.95, 0.84),
             intensity: 1.75,
             shadow: Some(area(20.0)),
@@ -305,7 +343,11 @@ fn light(gfx: &mut Graphics, eye: Vec3, ahead: Vec3) {
         fog: Some(Fog {
             color: Color::rgb(r, g, b),
             density: 0.0011,
-            height: None,
+            height: Some(HeightFog {
+                base: 0.0,
+                falloff: 14.0,
+                density: 0.0012,
+            }),
         }),
     };
 }

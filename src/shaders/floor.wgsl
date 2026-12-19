@@ -19,16 +19,24 @@ fn cell_hash(c: vec2<f32>, salt: u32) -> f32 {
     return unit(mix_key(mix_key(salt, i.x), i.y));
 }
 
-// Smooth noise from 0 to 1, one random value per unit of `p`.
+// The slope of `noise` at the corner `c` of a cell, and how far `f` lies from it.
+fn ramp(c: vec2<f32>, f: vec2<f32>, salt: u32) -> f32 {
+    let angle = cell_hash(c, salt) * 6.2831853;
+    return dot(vec2<f32>(cos(angle), sin(angle)), f);
+}
+
+// Smooth noise from about 0 to 1 with features about one unit of `p` wide. Gradient noise (Perlin,
+// "Improving Noise", 2002): random values per corner would line up with the grid, and patches cut
+// out of them would look square.
 fn noise(p: vec2<f32>, salt: u32) -> f32 {
     let c = floor(p);
     let f = p - c;
-    let u = f * f * (3.0 - 2.0 * f);
-    let a = cell_hash(c, salt);
-    let b = cell_hash(c + vec2<f32>(1.0, 0.0), salt);
-    let d = cell_hash(c + vec2<f32>(0.0, 1.0), salt);
-    let e = cell_hash(c + vec2<f32>(1.0, 1.0), salt);
-    return mix(mix(a, b, u.x), mix(d, e, u.x), u.y);
+    let u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+    let a = ramp(c, f, salt);
+    let b = ramp(c + vec2<f32>(1.0, 0.0), f - vec2<f32>(1.0, 0.0), salt);
+    let d = ramp(c + vec2<f32>(0.0, 1.0), f - vec2<f32>(0.0, 1.0), salt);
+    let e = ramp(c + vec2<f32>(1.0, 1.0), f - vec2<f32>(1.0, 1.0), salt);
+    return clamp(0.5 + 0.9 * mix(mix(a, b, u.x), mix(d, e, u.x), u.y), 0.0, 1.0);
 }
 
 // Noise in `octaves` octaves, without those finer than `width`, a pixel in units of `p`.
@@ -45,7 +53,8 @@ fn fbm(p: vec2<f32>, width: f32, octaves: i32, salt: u32) -> f32 {
         }
         sum += gain * mix(noise(q, salt + u32(i)), 0.5, smoothstep(0.3, 1.0, w));
         gain *= 0.5;
-        q = q * 2.03 + vec2<f32>(17.3, 9.1);
+        // Turned by 37° each time, so that the octaves do not share a grid.
+        q = mat2x2<f32>(0.8, 0.6, -0.6, 0.8) * q * 2.03 + vec2<f32>(17.3, 9.1);
         w *= 2.03;
     }
     return sum / (1.0 - exp2(f32(-octaves)));
@@ -103,14 +112,31 @@ fn shows(size: f32, width: f32) -> f32 {
     return 1.0 - smoothstep(0.25, 0.8, width / size);
 }
 
-// Fallen leaves in browns, ochre and a little dull red on dark earth, with twigs.
+// Moss that grows over the floor in patches a few metres across, more of it where `damp` is high:
+// the share of it at `p`, and its colour.
+fn moss_patches(p: vec2<f32>, width: f32, damp: f32) -> vec4<f32> {
+    let patches = fbm(p * 0.45, width * 0.45, 3, 81u);
+    // Ragged edges: finer noise eats into each patch.
+    let ragged = patches + (fbm(p * 2.2, width * 2.2, 3, 83u) - 0.5) * 0.35;
+    let share = smoothstep(0.58 - 0.2 * damp, 0.78 - 0.2 * damp, ragged);
+    let tufts = fbm(p * 7.0, width * 7.0, 3, 82u);
+    let color = mix(vec3<f32>(0.11, 0.16, 0.05), vec3<f32>(0.27, 0.34, 0.10), tufts);
+    return vec4<f32>(color, share);
+}
+
+// Fallen leaves in dark browns, some ochre, a little dull red and grey where they rot, on dark
+// humus, with twigs and patches of moss.
 fn litter(p: vec2<f32>, width: f32) -> Patch {
-    let earth = vec3<f32>(0.19, 0.14, 0.10);
-    let leaf_mean = vec3<f32>(0.33, 0.25, 0.15);
+    let earth = vec3<f32>(0.12, 0.09, 0.065);
+    let leaf_mean = vec3<f32>(0.25, 0.18, 0.11);
     let near = leaves(p / 0.09, 11u);
     let tone = near.z;
-    var leaf = mix(vec3<f32>(0.30, 0.22, 0.13), vec3<f32>(0.46, 0.36, 0.20), smoothstep(0.2, 0.8, tone));
-    leaf = mix(leaf, vec3<f32>(0.36, 0.18, 0.11), smoothstep(0.9, 0.97, tone));
+    // Most leaves are old and dark; fresh ochre ones are few.
+    var leaf = mix(vec3<f32>(0.20, 0.14, 0.085), vec3<f32>(0.30, 0.21, 0.12), smoothstep(0.1, 0.7, tone));
+    leaf = mix(leaf, vec3<f32>(0.40, 0.30, 0.15), smoothstep(0.82, 0.9, tone));
+    leaf = mix(leaf, vec3<f32>(0.32, 0.14, 0.08), smoothstep(0.93, 0.97, tone));
+    // Rotting leaves turn grey.
+    leaf = mix(leaf, vec3<f32>(0.19, 0.17, 0.14), smoothstep(0.75, 0.9, fract(tone * 13.0)) * 0.7);
     // Some places have more leaves than others.
     let cover = fbm(p * 0.8, width * 0.8, 2, 16u);
     let is_leaf = smoothstep(1.0, 0.9, near.x) * step(mix(0.25, 0.0, cover), tone);
@@ -127,12 +153,15 @@ fn litter(p: vec2<f32>, width: f32) -> Patch {
 
     let near_share = shows(0.11, width);
     let mean = mix(earth, leaf_mean, 0.85);
-    return Patch(mix(mean, color, near_share) * mix(0.8, 1.1, cover), mix(0.5, height, near_share));
+    color = mix(mean, color, near_share) * mix(0.75, 1.1, cover);
+    height = mix(0.5, height, near_share);
+    let moss = moss_patches(p, width, 1.0 - cover);
+    return Patch(mix(color, moss.rgb, moss.a * 0.85), mix(height, 0.6, moss.a));
 }
 
-// Brown needles lying in all directions, darker where the ground is damp.
+// Reddish brown needles lying in all directions, darker where the ground is damp, with moss.
 fn needles(p: vec2<f32>, width: f32) -> Patch {
-    let base = vec3<f32>(0.26, 0.19, 0.12);
+    let base = vec3<f32>(0.21, 0.13, 0.08);
     let angle = noise(p * 1.3, 21u) * 6.2832;
     let r = vec2<f32>(cos(angle), sin(angle));
     let q = vec2<f32>(dot(p, r), dot(p, vec2<f32>(-r.y, r.x)));
@@ -141,8 +170,9 @@ fn needles(p: vec2<f32>, width: f32) -> Patch {
     let line = mix(0.5, streak, near_share);
     let patches = fbm(p * 0.5, width * 0.5, 3, 23u);
     var color = base * mix(0.7, 1.2, line) * mix(0.6, 1.2, patches);
-    color = mix(color, vec3<f32>(0.40, 0.31, 0.19), smoothstep(0.72, 0.9, line) * 0.5);
-    return Patch(color, line * 0.7 + patches * 0.3);
+    color = mix(color, vec3<f32>(0.34, 0.24, 0.14), smoothstep(0.72, 0.9, line) * 0.5);
+    let moss = moss_patches(p, width, 1.0 - patches);
+    return Patch(mix(color, moss.rgb, moss.a), mix(line * 0.7 + patches * 0.3, 0.6, moss.a));
 }
 
 // Green-brown earth under grass: roots and old blades, bare here and there, with a few stones.
@@ -200,6 +230,31 @@ fn mulch(p: vec2<f32>, width: f32) -> Patch {
     return Patch(color, mix(0.5, gap * (0.5 + 0.5 * near.z), near_share));
 }
 
+// A lawn of the linear colour `grass` seen from too far for its blades: tufts with the `ground`
+// between them where they are thin, lush and sparse stretches, and wide drier ones.
+fn far_lawn(p: vec2<f32>, width: f32, grass: vec3<f32>, ground: vec3<f32>) -> vec3<f32> {
+    let tufts = fbm(p * 2.5, width * 2.5, 3, 91u);
+    let stretches = fbm(p * 0.18, width * 0.18, 3, 92u);
+    let dry = smoothstep(0.55, 0.8, fbm(p * 0.05 + 3.1, width * 0.05, 2, 93u));
+    // Blades seen from afar shade each other.
+    var color = grass * 0.8 * mix(0.6, 1.15, stretches) * mix(0.8, 1.1, tufts);
+    color = mix(color, grass * vec3<f32>(1.3, 1.12, 0.55), dry * 0.45);
+    // Where the grass is thin, the ground shows between its tufts, in their shade.
+    let thin = smoothstep(0.62, 0.3, stretches);
+    let gap = mix(0.25, 1.0, smoothstep(0.55, 0.35, tufts)) * thin;
+    return mix(color, ground * 0.75, gap * 0.85);
+}
+
+// How much of the ground the blades of a grass that vanishes at `reach` metres leave to `far_lawn`
+// at `distance`: none where all are drawn, all where none are. Mirrors `reach` and `kept` in
+// `src/render/grass.rs`; drawn blades get wider as they thin, by the square root of their share.
+fn lawn_share(distance: f32, reach: f32) -> f32 {
+    let height = max(reach - 60.0, 0.0) / 190.0;
+    let thin = min((2.5 + height * 4.5) / max(distance, 1e-3), 1.0);
+    let kept = thin * sqrt(thin) * (1.0 - smoothstep(0.7, 1.0, distance / reach));
+    return 1.0 - sqrt(kept);
+}
+
 // Floor number `i` of `Floor::ALL`.
 fn floor_patch(i: i32, p: vec2<f32>, width: f32) -> Patch {
     switch i {
@@ -254,11 +309,16 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     n = normalize(n - slope * 0.02 / (1.0 + length(slope) * 0.02));
 
     var linear = srgb_to_linear(color) * (0.75 + 0.25 * height);
-    // Where the grass is no longer drawn, the ground takes on its colour; `in.color.a` is the
-    // distance at which its last blades vanish, 0 for no grass.
+    // As the blades of the grass thin out, the ground takes on their look; `in.color.a` is the
+    // distance at which the last vanish, 0 for no grass.
     let reach = in.color.a;
     let far = distance(in.world, scene.eye_time.xyz);
-    let grassy = select(0.0, smoothstep(reach * 0.45, reach * 0.95, far), reach > 0.0);
-    linear = mix(linear, in.color.rgb * mix(0.85, 1.1, noise(p * 0.02, 2u)), grassy);
-    return vec4<f32>(scene_fog(in.world, linear * scene_light(in.world, n)), 1.0);
+    let grassy = select(0.0, lawn_share(far, reach), reach > 0.0);
+    let lawn = far_lawn(p, width, in.color.rgb * mix(0.85, 1.1, noise(p * 0.02, 2u)), linear);
+    linear = mix(linear, lawn, grassy);
+    // The sky light of the toolkit, under the crowns of the plants (`Plants::canopy`).
+    let c = textureSampleLevel(mesh_texture, mesh_sampler, canopy_uv(in.world), 0.0);
+    let open = canopy_open(c, in.world);
+    let light = scene_light(in.world, n) - scene.ambient.rgb + canopy_ambient(n, open);
+    return vec4<f32>(scene_fog(in.world, linear * light), 1.0);
 }

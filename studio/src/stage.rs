@@ -8,7 +8,7 @@ use fauna::render::scatter;
 use fauna::species::{self, Habit};
 use fauna::{
     Atmosphere, Biome, Daylight, Field, Finish, Grade, Groundwork, Host, Landscape, Look,
-    Placement, Plants, Seed, Species, SpeciesId, Surface,
+    Occlusion, Placement, Plants, Seed, Species, SpeciesId, Surface,
 };
 use game_toolkit::prelude::{
     Color, DirectionalLight, DirectionalShadow, Fog, Frame, Graphics, HeightFog, Lights,
@@ -132,6 +132,8 @@ pub struct Stage {
     has_sky: bool,
     /// The look of a film, after the fog.
     grade: Grade,
+    /// Shade where things meet, before the fog.
+    occlusion: Occlusion,
 }
 
 impl Stage {
@@ -149,8 +151,11 @@ impl Stage {
             (prop, mesh)
         });
 
+        // Before the sky, so that the fog lies over it.
+        let occlusion = Occlusion::new(gfx);
         let atmosphere = Atmosphere::new(gfx);
         Self {
+            occlusion,
             atmosphere,
             grade: Grade::new(gfx, Look::FILM),
             has_sky: false,
@@ -470,11 +475,12 @@ impl Stage {
         }
     }
 
-    /// The light for this frame, for `sky`.
-    pub fn light(&mut self, gfx: &mut Graphics, sky: Sky) {
+    /// The light for this frame, for `sky`, `dt` seconds after the last.
+    pub fn light(&mut self, gfx: &mut Graphics, sky: Sky, dt: f32) {
         self.mist = sky.mist();
         let sun = sky.sun;
         gfx.tonemap = Tonemap {
+            exposure: self.plants.exposure(dt),
             bloom_threshold: 1.5,
             bloom_strength: 0.07,
             ..Tonemap::default()
@@ -544,6 +550,8 @@ impl Stage {
         // Pixel art keeps the colours of its palette.
         self.grade
             .set_enabled(gfx, self.plants.settings.grade && !is_pixel);
+        self.occlusion
+            .set_enabled(gfx, self.plants.settings.occlusion && !is_pixel);
         if let (true, Some(fog)) = (self.has_sky, gfx.lights.fog) {
             let daylight = Daylight {
                 sun: sky.sun,
@@ -581,7 +589,8 @@ impl Stage {
         };
         if self.shape().is_some() {
             drop(painter);
-            self.pieces.draw(gfx, frame, self.floor);
+            let canopy = self.plants.canopy(gfx);
+            self.pieces.draw(gfx, frame, self.floor, canopy);
         } else {
             let instance = MeshInstance::new(transform::identity(), [1.0; 4]);
             let ground = instance.with_params([1.0, 0.0, 0.0, 0.0]);

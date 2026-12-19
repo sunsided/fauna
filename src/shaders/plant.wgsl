@@ -208,13 +208,29 @@ fn plant_surface(in: PlantOut, eye: vec3<f32>, is_deep: bool) -> Surface {
 
 @fragment
 fn fs_plant(in: PlantOut) -> @location(0) vec4<f32> {
+    return shade_plant(in, true);
+}
+
+// `fs_plant` for several samples per pixel: a level of detail fades a sample at a time.
+@fragment
+fn fs_plant_masked(in: PlantOut) -> Masked {
+    let color = shade_plant(in, false);
+    let mask = fade_mask(in.clip.xy, in.what.z, globals.debug.y);
+    if mask == 0u {
+        discard;
+    }
+    return Masked(color, mask);
+}
+
+// The colour of a stem, leaf or moss, with its coverage in alpha; whole pixels fade if `dither`.
+fn shade_plant(in: PlantOut, dither: bool) -> vec4<f32> {
     let s = plant_surface(in, scene.eye_time.xyz, true);
     // Browsers want derivatives outside of all branches.
     let spread = length(fwidth(s.normal));
-    if faded(in.clip.xy, in.what.z) || s.alpha <= 0.0 {
+    if (dither && faded(in.clip.xy, in.what.z)) || s.alpha <= 0.0 {
         discard;
     }
-    if globals.debug.y < 0.5 && s.alpha < 0.5 {
+    if globals.debug.y < 1.5 && s.alpha < 0.5 {
         discard;
     }
 
@@ -226,7 +242,8 @@ fn fs_plant(in: PlantOut) -> @location(0) vec4<f32> {
     let fade = 1.0 - smoothstep(0.5, 2.0, in.what.w);
     let shine = min(s.gloss * 8.0, 1.0) * fade;
     let look = Look(s.color, normal, s.glow, s.gloss, shine, params.surface.z, s.sky, spread);
-    var color = plant_shade(look, in.world);
+    // A plant's own leaves are in the map too, and in its `sky` already: count them half.
+    var color = plant_shade(look, in.world, sqrt(open_sky(in.world)));
     if globals.debug.x > 0.5 {
         color = mix(color, level_color(in.what.w) * (0.2 + dot(color, vec3<f32>(0.6))), 0.75);
     }
@@ -245,6 +262,9 @@ fn vs_plant_shadow(in: PlantIn) -> PlantOut {
 
 @fragment
 fn fs_plant_shadow(in: PlantOut) {
+    if faded(in.clip.xy, in.what.z) {
+        discard;
+    }
     let alpha = textureSample(plant_color, plant_sampler, in.uv, i32(in.what.x)).a;
     if in.what.y > 0.5 && alpha < 0.5 {
         discard;

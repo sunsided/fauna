@@ -10,14 +10,19 @@ use crate::species::{Habit, Species};
 /// The shader of the material, after the toolkit's own.
 const FLOOR_WGSL: &str = concat!(
     include_str!("../shaders/hash.wgsl"),
+    include_str!("../shaders/canopy.wgsl"),
     include_str!("../shaders/floor.wgsl")
 );
 
 /// A material that paints the ground with the [`Floor`]s that [`floor_vertex`] gives each vertex.
-/// Draw the ground with it through `Painter::mesh_ex`.
+/// Draw the ground with it through `Painter::mesh_textured`, with the texture of
+/// [`Plants::canopy`](super::Plants::canopy) so that it is darker under the crowns of plants; or
+/// through `Painter::mesh_ex`, under an open sky.
 pub fn floor_material(gfx: &mut Graphics) -> MaterialId {
     // The ground is seen from above only, and the hems of its pieces face outwards.
-    let look = MaterialDesc::new("fauna.floor", FLOOR_WGSL).with_cull_mode(Some(wgpu::Face::Back));
+    let look = MaterialDesc::new("fauna.floor", FLOOR_WGSL)
+        .with_cull_mode(Some(wgpu::Face::Back))
+        .with_texture();
     gfx.create_material(&look)
 }
 

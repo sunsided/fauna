@@ -6,7 +6,10 @@ use super::grass::Lawns;
 use super::mesh::{INSTANCE, VERTEX};
 
 /// What all shaders share.
-const COMMON_WGSL: &str = include_str!("../shaders/common.wgsl");
+const COMMON_WGSL: &str = concat!(
+    include_str!("../shaders/canopy.wgsl"),
+    include_str!("../shaders/common.wgsl")
+);
 /// The shader for stems, leaves and moss.
 const PLANT_WGSL: &str = include_str!("../shaders/plant.wgsl");
 /// Directions of views.
@@ -45,6 +48,8 @@ struct Program {
     shader: wgpu::ShaderModule,
     /// The entry points for vertices and fragments.
     entries: [&'static str; 2],
+    /// The entry point for fragments that fade a sample at a time, for targets with several.
+    masked: Option<&'static str>,
     /// The bind groups: camera, scene, species.
     layout: wgpu::PipelineLayout,
     /// Whether alpha makes the outline, not triangles.
@@ -58,12 +63,13 @@ struct Program {
 }
 
 impl Program {
-    /// Compile `parts` after the toolkit's code. `species` is the layout of bind group 2.
+    /// Compile `parts` after the toolkit's code. `species` and `canopy` are the layouts of bind
+    /// groups 2 and 3.
     fn new(
         gfx: &Graphics,
         parts: &[&str],
         entries: [&'static str; 2],
-        species: &wgpu::BindGroupLayout,
+        [species, canopy]: [&wgpu::BindGroupLayout; 2],
         buffers: Vec<Option<wgpu::VertexBufferLayout<'static>>>,
     ) -> Self {
         let device = gfx.device();
@@ -75,6 +81,11 @@ impl Program {
                 source: wgpu::ShaderSource::Wgsl(source.into()),
             }),
             entries,
+            masked: match entries[1] {
+                "fs_plant" => Some("fs_plant_masked"),
+                "fs_impostor" => Some("fs_impostor_masked"),
+                _ => None,
+            },
             is_cut_out: !matches!(entries[0], "vs_grass" | "vs_spot"),
             is_shade: entries[0] == "vs_spot",
             // Without indices, there are just the four corners of a card.
@@ -89,6 +100,7 @@ impl Program {
                     Some(gfx.camera_bind_group_layout()),
                     Some(gfx.scene_bind_group_layout()),
                     Some(species),
+                    Some(canopy),
                 ],
                 immediate_size: 0,
             }),
@@ -96,12 +108,17 @@ impl Program {
         }
     }
 
-    /// The pipeline for `target`.
-    fn pipeline(&self, device: &wgpu::Device, target: Target) -> wgpu::RenderPipeline {
+    /// The pipeline for `target`, which fades a sample at a time if it has several and `masks`.
+    fn pipeline(&self, device: &wgpu::Device, target: Target, masks: bool) -> wgpu::RenderPipeline {
+        let [vertex, fragment] = self.entries;
+        let fragment = match self.masked {
+            Some(masked) if masks && target.samples > 1 => masked,
+            _ => fragment,
+        };
         self.build(
             device,
             &self.layout,
-            self.entries,
+            [vertex, fragment],
             &depth_state(target, !self.is_shade),
             multisample(target, self.is_cut_out),
             &[Some(wgpu::ColorTargetState {
@@ -188,6 +205,8 @@ pub(super) struct Layouts<'a> {
     pub grass: &'a wgpu::BindGroupLayout,
     /// For impostors.
     pub impostors: &'a wgpu::BindGroupLayout,
+    /// The map of crowns, bind group 3 of all.
+    pub canopy: &'a wgpu::BindGroupLayout,
 }
 
 /// The pipelines for a target.
@@ -217,6 +236,9 @@ pub(super) struct Pipelines {
     shadows: [wgpu::RenderPipeline; 2],
     /// The pipelines with their targets.
     made: Vec<(Target, Set)>,
+    /// Whether fragments may say which samples they cover: not in WebGL2, which lacks
+    /// `OES_sample_variables`.
+    masks: bool,
 }
 
 impl Pipelines {
@@ -229,12 +251,13 @@ impl Pipelines {
         let grass = ["vs_grass", "fs_grass"];
         let impostors = ["vs_impostor", "fs_impostor"];
 
-        let plants = Program::new(gfx, &[PLANT_WGSL], plants, layouts.plants, meshes);
+        let canopy = layouts.canopy;
+        let plants = Program::new(gfx, &[PLANT_WGSL], plants, [layouts.plants, canopy], meshes);
         let impostors = Program::new(
             gfx,
             &[HEMI_WGSL, IMPOSTOR_WGSL],
             impostors,
-            layouts.impostors,
+            [layouts.impostors, canopy],
             cards,
         );
 
@@ -251,13 +274,20 @@ impl Pipelines {
                 gfx,
                 &[HEMI_WGSL, IMPOSTOR_WGSL],
                 ["vs_spot", "fs_spot"],
-                layouts.impostors,
+                [layouts.impostors, canopy],
                 vec![Some(INSTANCE)],
             ),
             plants,
             impostors,
-            grass: Program::new(gfx, &[HASH_WGSL, GRASS_WGSL], grass, layouts.grass, tiles),
+            grass: Program::new(
+                gfx,
+                &[HASH_WGSL, GRASS_WGSL],
+                grass,
+                [layouts.grass, canopy],
+                tiles,
+            ),
             made: Vec::new(),
+            masks: gfx.backend() != wgpu::Backend::Gl,
         }
     }
 
@@ -283,10 +313,10 @@ impl Pipelines {
         }
 
         let set = Set {
-            plants: self.plants.pipeline(pass.device, target),
-            grass: self.grass.pipeline(pass.device, target),
-            impostors: self.impostors.pipeline(pass.device, target),
-            spots: self.spots.pipeline(pass.device, target),
+            plants: self.plants.pipeline(pass.device, target, self.masks),
+            grass: self.grass.pipeline(pass.device, target, self.masks),
+            impostors: self.impostors.pipeline(pass.device, target, self.masks),
+            spots: self.spots.pipeline(pass.device, target, self.masks),
         };
         self.made.push((target, set.clone()));
 

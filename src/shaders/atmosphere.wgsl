@@ -13,6 +13,8 @@ struct Atmosphere {
     // How dense the fog is per metre; the height of the mist's base; how fast the mist thins
     // with height, in metres; how dense the mist is at its base.
     fog: vec4<f32>,
+    // xy: the sun on the screen, in clip space. z: how strong its shafts of light are.
+    shafts: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> air: Atmosphere;
@@ -121,18 +123,57 @@ fn fog_at(at: vec2<i32>, ndc: vec2<f32>) -> f32 {
     return amount;
 }
 
+// Interleaved gradient noise (Jimenez 2014): a different start for each pixel.
+fn pixel_noise(at: vec2<f32>) -> f32 {
+    return fract(52.9829189 * fract(dot(at, vec2<f32>(0.06711056, 0.00583715))));
+}
+
+// How much of the way from the pixel at `ndc` towards the sun is open sky: the light that the air
+// there scatters towards the eye, in shafts through gaps in the leaves (Mitchell, "Volumetric Light
+// Scattering as a Post-Process", GPU Gems 3, 2007).
+fn shafts(at: vec2<i32>, ndc: vec2<f32>) -> f32 {
+    let sun = air.shafts.xy;
+    let size = vec2<f32>(textureDimensions(depth));
+    let start = pixel_noise(vec2<f32>(at));
+    var open = 0.0;
+    var weights = 0.0;
+    const STEPS: i32 = 20;
+    for (var i = 0; i < STEPS; i++) {
+        let t = (f32(i) + start) / f32(STEPS);
+        let p = mix(ndc, sun, t * 0.7);
+        if abs(p.x) > 1.0 || abs(p.y) > 1.0 {
+            break;
+        }
+        let texel = vec2<i32>((p * vec2<f32>(0.5, -0.5) + 0.5) * size);
+        // Nearer gaps count more.
+        let w = 1.0 - 0.6 * t;
+        open += select(0.0, w, is_sky(textureLoad(depth, texel, 0).x));
+        weights += w;
+    }
+    return select(0.0, open / weights, weights > 0.0);
+}
+
 @fragment
 fn fs_fog(in: FullOut) -> @location(0) vec4<f32> {
     let at = vec2<i32>(in.clip.xy);
-    let color = textureLoad(scene, at, 0);
+    var color = textureLoad(scene, at, 0);
     if air.disc.w < 0.5 {
         return color;
     }
     let amount = fog_at(at, in.ndc);
+    let look = look_at(in.ndc);
+    if air.shafts.z > 0.0 && !is_sky(textureLoad(depth, at, 0).x) {
+        // Mostly forwards, towards the sun; the air scatters more where there is more of it.
+        let towards = max(dot(look, air.sun.xyz), 0.0);
+        let phase = 0.02 + pow(towards, 12.0);
+        let air_between = 0.08 + amount;
+        let light = air.disc.rgb / 14.0 * air.shafts.z * phase * air_between;
+        color = vec4<f32>(color.rgb + light * shafts(at, in.ndc), color.a);
+    }
     if amount <= 0.0 {
         return color;
     }
     // Far away, things fade into the sky behind them.
-    let haze = sky(look_at(in.ndc));
+    let haze = sky(look);
     return vec4<f32>(mix(color.rgb, haze, amount), color.a);
 }

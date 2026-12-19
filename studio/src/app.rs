@@ -158,7 +158,7 @@ impl Game for App {
             haze: self.controls.haze,
             night: self.controls.night,
         };
-        self.stage.light(&mut ctx.gfx, sky);
+        self.stage.light(&mut ctx.gfx, sky, dt);
 
         // Loading must not count, and neither must what is still growing.
         self.shown_for += dt.min(0.1);

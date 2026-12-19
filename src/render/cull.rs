@@ -90,11 +90,7 @@ impl View {
 
     /// How much of something at a distance to show: less and less near the reach.
     fn presence(&self, distance: f32) -> f32 {
-        if self.reach.is_finite() {
-            ((self.reach - distance) / (self.reach * EDGE)).clamp(0.0, 1.0)
-        } else {
-            1.0
-        }
+        within(distance, self.reach)
     }
 
     /// What a light sees through `view_proj`, in the size that this view shows it.
@@ -262,6 +258,11 @@ impl Cells {
         }
     }
 
+    /// The variant of each plant, and where and how it stands.
+    pub fn feet(&self) -> impl Iterator<Item = (usize, &Instance)> {
+        self.plants.iter().map(|p| (p.variant, &p.instance))
+    }
+
     /// The box around all plants.
     pub const fn bounds(&self) -> Option<[Vec3; 2]> {
         self.bounds
@@ -371,23 +372,63 @@ impl Shown {
 
             let plants = &cells.plants[cell.plants.clone()];
             if settings.level.is_none() && has_impostor && cell.is_far(view, settings.detail) {
-                self.add_impostors(plants);
+                self.add_impostors(plants, view);
                 continue;
             }
             for plant in plants.iter().filter(|p| view.sees(p.center, p.radius)) {
-                self.add(plant, view, settings, limits, blend);
+                self.add(plant, view, settings, (limits, has_impostor), blend);
             }
         }
     }
 
-    /// Add plants that are all far away.
-    fn add_impostors(&mut self, plants: &[Plant]) {
+    /// Add plants that are all far away, fewer of them near the reach of `view`.
+    fn add_impostors(&mut self, plants: &[Plant], view: &View) {
         for same in plants.chunk_by(|a, b| a.variant == b.variant) {
             let bucket = &mut self.buckets[same[0].variant * SHOWN + SHOWN - 1];
-            bucket.extend(same.iter().map(|plant| Instance {
-                level: float(count(SHOWN - 1)),
+            let present = same.iter().filter_map(|plant| {
+                let fade = view.presence(view.distance(plant.center));
+                (fade > 0.0).then_some(Instance {
+                    fade,
+                    level: float(count(SHOWN - 1)),
+                    ..plant.instance
+                })
+            });
+            bucket.extend(present);
+        }
+    }
+
+    /// Add a plant to a shadow map in `level`: as a mesh up to the shadow reach of `settings`, and
+    /// as an impostor, if it has one, from there up to the reach of `view`. Both fade, dithered,
+    /// so that no shadow appears or changes all at once.
+    fn add_shadow(
+        &mut self,
+        plant: &Plant,
+        (level, has_impostor): (usize, bool),
+        view: &View,
+        settings: &Settings,
+    ) {
+        let distance = view.distance(plant.center);
+        let mesh = within(distance, settings.shadow_reach);
+        let impostor = SHOWN - 1;
+        let has_impostor = level == impostor || has_impostor;
+        let mut push = |level: usize, fade: f32| {
+            self.buckets[plant.variant * SHOWN + level].push(Instance {
+                fade,
+                level: float(count(level)),
                 ..plant.instance
-            }));
+            });
+        };
+        if level < impostor && mesh > 0.0 {
+            push(level, mesh);
+        }
+        let rest = match (level < impostor && mesh > 0.0, has_impostor) {
+            // The pixels that the mesh leaves.
+            (true, true) if mesh < 1.0 => -mesh,
+            (false, true) => view.presence(distance),
+            (_, false) | (true, true) => return,
+        };
+        if rest != 0.0 {
+            push(impostor, rest);
         }
     }
 
@@ -397,10 +438,13 @@ impl Shown {
         plant: &Plant,
         view: &View,
         settings: &Settings,
-        limits: &[f32],
+        (limits, has_impostor): (&[f32], bool),
         blend: Blend,
     ) {
         let presence = view.presence(view.distance(plant.center));
+        if presence <= 0.0 {
+            return;
+        }
         let pixels = view.pixels(plant.center, plant.radius, plant.size) * settings.detail;
         let last = limits.len() - 1;
         let mine = lod::limits_for(limits, plant.size, view.ease);
@@ -413,11 +457,13 @@ impl Shown {
                 // not shade the mesh's own leaves, and it would look much lighter.
                 Blend::Shadow if fade >= 0.5 || (-0.5..0.0).contains(&fade) => {
                     let coarser = if level < LEVELS { LEVELS - 1 } else { last };
-                    ((level + 1).min(coarser), 1.0)
+                    let level = (level + 1).min(coarser);
+                    self.add_shadow(plant, (level, has_impostor), view, settings);
+                    continue;
                 }
                 Blend::Shadow => continue,
             };
-            if fade != 0.0 && presence > 0.0 {
+            if fade != 0.0 {
                 let instance = Instance {
                     fade,
                     level: float(count(level)),
@@ -458,6 +504,16 @@ fn levels(pixels: f32, forced: Option<usize>, limits: &[f32]) -> [Option<(usize,
     match forced {
         Some(level) => [Some((level.min(limits.len() - 1), 1.0)), None],
         None => lod::levels(pixels, limits),
+    }
+}
+
+/// How much of something at `distance` to show with a `reach`: less and less over the last
+/// [`EDGE`] of it.
+fn within(distance: f32, reach: f32) -> f32 {
+    if reach.is_finite() {
+        ((reach - distance) / (reach * EDGE)).clamp(0.0, 1.0)
+    } else {
+        1.0
     }
 }
 

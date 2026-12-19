@@ -470,8 +470,12 @@ fn quality(ui: &mut Ui, controls: &mut Controls, settings: &mut Settings) {
             .small()
             .weak(),
     );
-    toggle(ui, "Sky and fog", &mut settings.sky);
-    toggle(ui, "Film look", &mut settings.grade);
+    // Pixel art keeps its flat colours: none of these apply to it.
+    ui.add_enabled_ui(controls.finish != Finish::Pixel, |ui| {
+        toggle(ui, "Sky and fog", &mut settings.sky);
+        toggle(ui, "Film look", &mut settings.grade);
+        toggle(ui, "Ambient occlusion", &mut settings.occlusion);
+    });
 }
 
 /// Wind, sun, haze and night.

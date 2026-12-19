@@ -229,8 +229,8 @@ impl Looks {
             ],
             debug: [
                 f32::from(settings.show_levels),
-                f32::from(samples > 1),
-                settings.shadow_reach,
+                crate::math::float(samples),
+                settings.shadow_reach * super::IMPOSTOR_SHADOWS,
                 0.0,
             ],
         };

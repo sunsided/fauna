@@ -9,6 +9,7 @@
 
 mod atmosphere;
 mod batch;
+mod canopy;
 mod cull;
 mod floor;
 mod grade;
@@ -17,12 +18,13 @@ mod impostor;
 mod landscape;
 mod look;
 mod mesh;
+mod occlusion;
 mod pipeline;
 
 use std::collections::BTreeMap;
 
 use bytemuck::{Pod, Zeroable};
-use game_toolkit::prelude::{CustomPass, Graphics, ShadowCast, wgpu};
+use game_toolkit::prelude::{CustomPass, Graphics, ShadowCast, TextureId, wgpu};
 use glam::Vec3;
 
 use crate::math::{self, count, index};
@@ -32,6 +34,7 @@ use crate::species::{Habit, Species};
 use crate::surface::Host;
 pub use atmosphere::Atmosphere;
 use batch::Batch;
+use canopy::{Canopy, Crown};
 use cull::{Blend, Cells, View};
 pub use floor::{floor_material, floor_vertex};
 pub use grade::{Grade, Look};
@@ -41,6 +44,7 @@ use impostor::Baker;
 pub use landscape::Landscape;
 use look::Looks;
 use mesh::GpuMesh;
+pub use occlusion::Occlusion;
 use pipeline::{Layouts, Pipelines};
 
 use crate::horizon::{Hill, Horizon};
@@ -72,8 +76,18 @@ impl Default for Breeze {
     }
 }
 
+/// How many times as far as [`Settings::shadow_reach`] the impostors of plants cast shadows.
+pub const IMPOSTOR_SHADOWS: f32 = 4.0;
+
+/// How many times brighter [`Plants::exposure`] makes the picture under crowns that close the sky.
+pub const ADAPTED: f32 = 2.4;
+
 /// Settings that can change at any time.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each is a switch of its own in the settings panel"
+)]
 pub struct Settings {
     /// The wind.
     pub wind: Breeze,
@@ -82,14 +96,18 @@ pub struct Settings {
     /// Triangles of meshes per frame, at most, without shadows and grass. Where plants stand close
     /// together, the levels of detail change earlier to stay below it, within about a second.
     pub triangles: u64,
-    /// The distance in metres up to which plants cast shadows into the shadow maps. Impostors
-    /// beyond it cast a soft spot on the ground instead, which costs next to nothing.
+    /// The distance in metres up to which the meshes of plants cast shadows into the shadow maps.
+    /// Their impostors take over from there, up to [`IMPOSTOR_SHADOWS`] times as far, and cast a
+    /// soft spot on the ground beyond, which costs next to nothing.
     pub shadow_reach: f32,
     /// Draw a sky of scattered sunlight, and fog from the depth of each pixel ([`Atmosphere`]),
     /// rather than one colour and fog in each shader. Read by the game; `Plants` ignores it.
     pub sky: bool,
     /// Give the picture the look of a film ([`Grade`]). Read by the game; `Plants` ignores it.
     pub grade: bool,
+    /// Darken the corners where things meet ([`Occlusion`]). Read by the game; `Plants` ignores
+    /// it.
+    pub occlusion: bool,
     /// Show this level of detail everywhere: 0 for the finest, [`LEVELS`] for impostors.
     pub level: Option<usize>,
     /// Tint each level of detail in its own colour.
@@ -105,6 +123,7 @@ impl Default for Settings {
             shadow_reach: 0.0,
             sky: true,
             grade: true,
+            occlusion: true,
             level: None,
             show_levels: false,
         };
@@ -128,6 +147,7 @@ impl Settings {
         self.shadow_reach = shadow_reach;
         self.sky = quality != Quality::Low;
         self.grade = quality != Quality::Low;
+        self.occlusion = quality != Quality::Low;
     }
 }
 
@@ -232,6 +252,8 @@ struct Variant {
     impostor: Option<wgpu::BindGroup>,
     /// The box around it.
     bounds: [Vec3; 2],
+    /// Its crown as the sky sees it, if it hides any sky.
+    crown: Option<Crown>,
 }
 
 /// The plants that share their variants.
@@ -282,6 +304,10 @@ pub struct Plants {
     maps: usize,
     /// The pipelines for the targets seen so far.
     pipelines: Pipelines,
+    /// How much sky the crowns leave to what is beneath them.
+    canopy: Canopy,
+    /// See [`Self::exposure`].
+    exposure: f32,
     /// What this frame draws.
     stats: Stats,
 }
@@ -293,10 +319,12 @@ impl Plants {
         let looks = Looks::new(gfx.device());
         let lawns = Lawns::new(gfx.device());
         let baker = Baker::new(gfx.device(), looks.layout());
+        let canopy = Canopy::new(gfx.device(), gfx.queue());
         let layouts = Layouts {
             plants: looks.layout(),
             grass: lawns.layout(),
             impostors: baker.layout(),
+            canopy: canopy.layout(),
         };
 
         Self {
@@ -311,6 +339,8 @@ impl Plants {
             shadows: Vec::new(),
             maps: 0,
             pipelines: Pipelines::new(gfx, &layouts),
+            canopy,
+            exposure: 1.0,
             baker,
             lawns,
             looks,
@@ -321,10 +351,33 @@ impl Plants {
     /// Remove all plants. Textures stay for a species that comes back.
     pub fn clear(&mut self) {
         self.groups.clear();
+        self.canopy.touch();
         self.batch.clear();
         self.set_hills(Vec::new());
         self.lawns.clear();
         self.looks.trim();
+    }
+
+    /// How much of the sky the crowns of the plants leave to the ground beneath them, as a texture
+    /// for [`floor_material`]: draw the ground with it through `Painter::mesh_textured`. Without
+    /// it, the ground under trees is lit by the whole sky.
+    pub fn canopy(&mut self, gfx: &mut Graphics) -> TextureId {
+        self.canopy.texture(gfx)
+    }
+
+    /// How much to brighten the picture, `Tonemap::exposure`, for eyes that get used to the shade of
+    /// the crowns above the camera: from 1 under an open sky up to [`ADAPTED`], over about a
+    /// second. Call once a frame after [`Self::prepare`], with the seconds since the last frame.
+    pub fn exposure(&mut self, dt: f32) -> f32 {
+        let open = self
+            .view
+            .as_ref()
+            .map_or(1.0, |view| self.canopy.open_at(view.eye()));
+        let target = math::powf(ADAPTED, 1.0 - open);
+        let step = 1.0 - math::exp(-dt.max(0.0) / 1.2);
+        self.exposure += (target - self.exposure) * step;
+
+        self.exposure
     }
 
     /// The look of all plants.
@@ -406,6 +459,7 @@ impl Plants {
                     impostor: has_impostor.then(bake),
                     levels,
                     bounds: meshes[0].bounds,
+                    crown: Crown::new(&meshes[0]),
                 }
             })
             .collect();
@@ -437,6 +491,7 @@ impl Plants {
         };
         let bounds: Vec<_> = group.variants.iter().map(|v| v.bounds).collect();
         let cells = Cells::new(placements, &bounds);
+        self.canopy.touch();
         if cells.bounds().is_some() {
             group.patches.insert(patch, cells);
         } else {
@@ -536,6 +591,8 @@ impl Plants {
         self.stats.ease = self.ease;
         self.view = Some(view);
         self.maps = 0;
+        self.canopy
+            .update(gfx.queue(), Vec3::from(gfx.camera3d.eye), &self.groups);
         [self.stats.blades, self.stats.blade_triangles] =
             self.lawns
                 .prepare(gfx, (&view, &self.horizon), self.settings.detail);
@@ -576,6 +633,7 @@ impl Plants {
         let mut target = pipeline::begin(pass);
         target.set_bind_group(0, &camera, &[]);
         target.set_bind_group(1, &scene, &[]);
+        target.set_bind_group(3, self.canopy.bind_group(), &[]);
         let pair = [&pipelines.plants, &pipelines.impostors];
         self.batch
             .draw(&mut target, &self.groups, &self.looks, pair);
@@ -603,7 +661,7 @@ impl Plants {
         self.maps += 1;
         let view = view
             .for_shadows(&cast.view_proj)
-            .up_to(self.settings.shadow_reach);
+            .up_to(self.settings.shadow_reach * IMPOSTOR_SHADOWS);
         batch.choose(
             gpu,
             &self.groups,

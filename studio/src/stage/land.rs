@@ -7,7 +7,7 @@ use fauna::render::floor_vertex;
 use fauna::seed::Key;
 use fauna::{Floor, Seed, Spot, floor};
 use game_toolkit::prelude::{
-    Frame, Graphics, MaterialId, MeshId, MeshInstance, MeshVertex, transform,
+    Frame, Graphics, MaterialId, MeshId, MeshInstance, MeshVertex, TextureId, transform,
 };
 use glam::{Vec2, Vec3};
 
@@ -256,12 +256,12 @@ impl Ground {
         true
     }
 
-    /// Draw it.
-    pub fn draw(&self, gfx: &mut Graphics, frame: &mut Frame, look: MaterialId) {
+    /// Draw it with `look`, which samples `canopy`.
+    pub fn draw(&self, gfx: &mut Graphics, frame: &mut Frame, look: MaterialId, canopy: TextureId) {
         let mut painter = frame.painter(gfx);
         let instance = MeshInstance::new(transform::identity(), [1.0; 4]);
         for &mesh in &self.shown {
-            painter.mesh_ex(mesh, instance, look);
+            painter.mesh_textured(mesh, instance, look, canopy);
         }
     }
 }

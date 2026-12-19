@@ -135,16 +135,33 @@ fn blend_pictures(in: CardOut) -> Sum {
 
 @fragment
 fn fs_impostor_shadow(in: CardOut) {
-    if blend_pictures(in).color.a < 0.4 {
+    if faded(in.clip.xy, in.look.y) || blend_pictures(in).color.a < 0.4 {
         discard;
     }
 }
 
 @fragment
 fn fs_impostor(in: CardOut) -> @location(0) vec4<f32> {
+    return shade_impostor(in, true);
+}
+
+// `fs_impostor` for several samples per pixel: it fades a sample at a time.
+@fragment
+fn fs_impostor_masked(in: CardOut) -> Masked {
+    let color = shade_impostor(in, false);
+    let mask = fade_mask(in.clip.xy, in.look.y, globals.debug.y);
+    if mask == 0u {
+        discard;
+    }
+    return Masked(color, mask);
+}
+
+// The colour of an impostor, with its coverage in alpha; whole pixels fade if `dither`.
+fn shade_impostor(in: CardOut, dither: bool) -> vec4<f32> {
     let sum = blend_pictures(in);
     let alpha = sharpen(sum.color.a + 0.1, max(fwidth(sum.color.a), 0.15));
-    if faded(in.clip.xy, in.look.y) || alpha <= 0.0 || (globals.debug.y < 0.5 && alpha < 0.5) {
+    let gone = dither && faded(in.clip.xy, in.look.y);
+    if gone || alpha <= 0.0 || (globals.debug.y < 1.5 && alpha < 0.5) {
         discard;
     }
 
@@ -157,7 +174,8 @@ fn fs_impostor(in: CardOut) -> @location(0) vec4<f32> {
     // of thin stems near the middle falls into their own shadow.
     let near = max(sum.extra.g / share * 2.0 - 1.0, 0.5);
     let surface = in.world + in.toward.xyz * near * in.toward.w;
-    var color = plant_shade(Look(sum.color.rgb / share, n, glow, 0.0, 0.0, 1.0, baked.w, 0.0), surface);
+    let look = Look(sum.color.rgb / share, n, glow, 0.0, 0.0, 1.0, baked.w, 0.0);
+    var color = plant_shade(look, surface, sqrt(open_sky(surface)));
     if globals.debug.x > 0.5 {
         color = mix(color, level_color(3.0) * (0.2 + dot(color, vec3<f32>(0.6))), 0.75);
     }
@@ -206,8 +224,9 @@ fn vs_spot(@builtin(vertex_index) index: u32, @location(5) place: vec4<f32>, @lo
     out.at = vec2<f32>(f32(index & 1u), f32((index >> 1u) & 1u)) * 2.0 - 1.0;
     let flat = middle + along * out.at.x * (far - near) * 0.5 + across * out.at.y * radius;
     var world = vec3<f32>(flat.x, place.y, flat.y);
-    // Towards the camera, so that sloped ground does not hide it.
-    world += normalize(eye - world) * (1.5 + distance * 0.015);
+    // Towards the camera, so that sloped ground does not hide it; but less than the crowns stand
+    // above the ground, so that they still hide what lies under them, as of a forest on a hill.
+    world += normalize(eye - world) * min(1.5 + distance * 0.015, 0.5 + 0.3 * height);
     out.world = world;
     out.clip = camera.view_proj * vec4<f32>(world, 1.0);
     return out;

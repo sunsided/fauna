@@ -4,12 +4,20 @@
 struct Globals {
     // xy: direction of the wind on the ground, unit length; z: its strength; w: gusts.
     wind: vec4<f32>,
-    // x: 1 to show the levels of detail in colours; y: 1 if the target has several samples; z: the
-    // distance up to which plants cast shadows into the shadow maps.
+    // x: 1 to show the levels of detail in colours; y: the samples per pixel of the target; z: the
+    // distance up to which impostors cast shadows into the shadow maps.
     debug: vec4<f32>,
 };
 
 @group(2) @binding(0) var<uniform> globals: Globals;
+// The map of `canopy.wgsl`.
+@group(3) @binding(0) var canopy_map: texture_2d<f32>;
+@group(3) @binding(1) var canopy_sampler: sampler;
+
+// The share of the sky that the crowns above `world` let through.
+fn open_sky(world: vec3<f32>) -> f32 {
+    return canopy_open(textureSampleLevel(canopy_map, canopy_sampler, canopy_uv(world), 0.0), world);
+}
 
 // How strong the wind is at a place now, from about -0.3 to 1: waves that travel with it.
 fn gust(at: vec2<f32>) -> f32 {
@@ -39,11 +47,12 @@ struct Look {
     spread: f32,
 };
 
-// The light that `look` at `world` sends to the eye, before fog.
-fn plant_shade(look: Look, world: vec3<f32>) -> vec3<f32> {
+// The light that `look` at `world` sends to the eye, before fog, under crowns that let `open` of
+// the sky through.
+fn plant_shade(look: Look, world: vec3<f32>, open: f32) -> vec3<f32> {
     let view = normalize(scene.eye_time.xyz - world);
     let n = look.normal;
-    var light = scene.ambient.rgb * look.sky * (0.8 + 0.2 * n.y);
+    var light = canopy_ambient(n, open) * look.sky;
     // Light that comes through a leaf takes on its colour.
     let through = min(look.color * 2.2, vec3<f32>(1.0)) * look.glow;
     var shine = vec3<f32>(0.0);
@@ -125,6 +134,22 @@ fn faded(at: vec2<f32>, fade: f32) -> bool {
     }
     return n < -fade;
 }
+
+// The samples of the pixel at `at` that a plant fading with `fade` covers, of `samples` per pixel:
+// as `faded`, but a sample at a time, so that the samples blend two levels of detail where they
+// meet instead of a pattern of whole pixels.
+fn fade_mask(at: vec2<f32>, fade: f32, samples: f32) -> u32 {
+    let covered = u32(clamp(floor(abs(fade) * samples + pixel_noise(at)), 0.0, samples));
+    let mask = (1u << covered) - 1u;
+    let all = (1u << u32(samples)) - 1u;
+    return select(mask, all & ~mask, fade < 0.0);
+}
+
+// A colour and the samples it covers.
+struct Masked {
+    @location(0) color: vec4<f32>,
+    @builtin(sample_mask) mask: u32,
+};
 
 // The colours of the levels of detail in the debug view.
 fn level_color(level: f32) -> vec3<f32> {

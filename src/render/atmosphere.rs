@@ -25,6 +25,8 @@ const VIEW: [u32; 2] = [128, 64];
 /// The sun's radius on the sky, in radians: larger than the real one, which would be a few
 /// pixels.
 const DISC: f32 = 0.012;
+/// How strong shafts of sunlight are, through gaps in leaves and in the fog.
+const SHAFTS: f32 = 0.12;
 
 /// Mirrors `Atmosphere` in `atmosphere.wgsl`.
 #[repr(C)]
@@ -40,6 +42,8 @@ struct Uniform {
     disc: [f32; 4],
     /// Fog density, the mist's base, how fast it thins and its density.
     fog: [f32; 4],
+    /// Where the sun is on the screen, and how strong its shafts of light are there.
+    shafts: [f32; 4],
 }
 
 /// The sky and the fog of a scene. Make it once with [`Self::new`], call [`Self::update`] each
@@ -156,6 +160,7 @@ impl Atmosphere {
                 f32::from(u8::from(has_depth)),
             ],
             fog: [fog.density, mist[0], mist[1], mist[2]],
+            shafts: shafts(&view_proj, Vec3::from(camera.eye), sun),
         };
         gfx.queue()
             .write_buffer(&self.uniform, 0, bytemuck::bytes_of(&uniform));
@@ -367,7 +372,7 @@ fn resources(
 }
 
 /// A depth texture of one texel.
-fn stand_in(device: &wgpu::Device) -> wgpu::TextureView {
+pub(super) fn stand_in(device: &wgpu::Device) -> wgpu::TextureView {
     device
         .create_texture(&wgpu::TextureDescriptor {
             label: Some("fauna.fog.stand_in"),
@@ -479,6 +484,22 @@ pub(super) fn full_screen(
     })
 }
 
+/// Where the sun in direction `sun` is on the screen of `view_proj` from `eye`, and how strong its
+/// shafts of light are: none when it is behind the camera or far off the screen.
+fn shafts(view_proj: &[[f32; 4]; 4], eye: Vec3, sun: Vec3) -> [f32; 4] {
+    let far = eye + sun * 1000.0;
+    let m = view_proj;
+    let clip = |row: usize| m[0][row] * far.x + m[1][row] * far.y + m[2][row] * far.z + m[3][row];
+    let w = clip(3);
+    if w <= 1e-3 || sun.y <= 0.0 {
+        return [0.0; 4];
+    }
+    let [x, y] = [clip(0) / w, clip(1) / w];
+    let off = x.abs().max(y.abs());
+
+    [x, y, SHAFTS * (1.0 - math::smoothstep(1.0, 1.8, off)), 0.0]
+}
+
 /// Give a light of `color` and `intensity` the colour of `light`, and scale it by the brightness
 /// of `light`: a `light` as bright as white keeps the light as bright as it was.
 fn recolor(color: &mut Color, intensity: &mut f32, light: Vec3) {
@@ -513,7 +534,7 @@ fn srgb(c: f32) -> f32 {
 }
 
 /// `x` as a half-precision float, rounded towards zero; negative numbers become 0.
-fn half(x: f32) -> u16 {
+pub(super) fn half(x: f32) -> u16 {
     let x = x.max(0.0);
     let bits = x.to_bits();
     let exponent = (bits >> 23) & 0xff;
