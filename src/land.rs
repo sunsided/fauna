@@ -26,6 +26,10 @@ const SQUARES: f32 = 7.0;
 const FRAY: f32 = 9.0;
 /// Number of variants that are grown of each species.
 const VARIANTS: u32 = 4;
+/// Rings around the camera where [`Groundwork::nearest_first`] looks for biomes.
+const RINGS: u32 = 12;
+/// Places on each of those rings.
+const RAYS: u32 = 16;
 
 /// The ground at a place, from the game.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -224,6 +228,7 @@ impl<S: Copy, L: Copy> Land<S, L> {
 
 /// A [`Land`] that grows its species one at a time, so that a game can keep drawing while it
 /// loads: call [`Self::step`] once a frame until it returns `true`, then [`Self::finish`].
+/// Meanwhile [`Self::land_mut`] can already follow the camera with what is grown.
 pub struct Groundwork<S, L> {
     /// The biomes.
     biomes: Vec<Biome>,
@@ -231,10 +236,11 @@ pub struct Groundwork<S, L> {
     seed: Seed,
     /// How far the land reaches, in metres.
     reach: f32,
-    /// The layers grown so far.
-    layers: Vec<Layer<S, L>>,
-    /// The next biome, and the next stand in it; one past its stands is its grass.
-    next: [usize; 2],
+    /// The land with the layers grown so far.
+    land: Land<S, L>,
+    /// What is still to grow, the next first: a biome and one of its stands. The number of its
+    /// stands means its grass.
+    todo: VecDeque<[usize; 2]>,
 }
 
 impl<S: Copy, L: Copy> Groundwork<S, L> {
@@ -242,28 +248,59 @@ impl<S: Copy, L: Copy> Groundwork<S, L> {
     #[must_use]
     pub fn new(biomes: &[Biome], seed: Seed, reach: f32) -> Self {
         let hills = Layer::new((Cover::Hills, 0), HILL, reach, Key::new(seed));
+        let todo = biomes
+            .iter()
+            .enumerate()
+            .flat_map(|(number, biome)| (0..=biome.stands.len()).map(move |i| [number, i]));
 
         Self {
             biomes: biomes.to_vec(),
             seed,
             reach,
-            layers: vec![hills],
-            next: [0, 0],
+            land: Land {
+                layers: vec![hills],
+                budget: 2500,
+            },
+            todo: todo.collect(),
         }
+    }
+
+    /// Grow the grass and the stands of the biomes near `eye` first, the nearest biome first, so
+    /// that the view fills soon. Biomes are looked for up to the reach; `ground` is the one that
+    /// the land will follow. The plants at a place stay the same, whatever the order.
+    pub fn nearest_first(&mut self, eye: Vec2, ground: &dyn Fn(f32, f32) -> Spot) {
+        let mut near = vec![f32::INFINITY; self.biomes.len()];
+        for ring in 0..=RINGS {
+            // Closer together near the eye, where a small patch of a biome matters most.
+            let share = float(ring) / float(RINGS);
+            let radius = self.reach * share * share;
+            for ray in 0..RAYS {
+                let (sin, cos) = math::sin_cos(math::TAU * float(ray) / float(RAYS));
+                let at = eye + Vec2::new(cos, sin) * radius;
+                let biome = ground(at.x, at.y).biome;
+                if let Some(distance) = biome.and_then(|b| near.get_mut(b)) {
+                    *distance = distance.min(radius);
+                }
+            }
+        }
+        let is_stand = |[number, i]: [usize; 2]| i < self.biomes[number].stands.len();
+        self.todo.make_contiguous().sort_by(|&a, &b| {
+            let by_distance = near[a[0]].total_cmp(&near[b[0]]);
+            by_distance.then(is_stand(a).cmp(&is_stand(b)))
+        });
     }
 
     /// Grow the next stand or grass with `nursery`. Returns whether all are grown.
     pub fn step<N: Nursery<Stand = S, Lawn = L>>(&mut self, nursery: &mut N) -> bool {
-        let [number, i] = self.next;
-        let Some(biome) = self.biomes.get(number) else {
+        let Some([number, i]) = self.todo.pop_front() else {
             return true;
         };
+        let biome = &self.biomes[number];
         let key = Key::new(self.seed).child(math::count(number) + 1);
         if let Some(stand) = biome.stands.get(i) {
             let key = key.child(math::count(i));
             let layer = Layer::stand(nursery, (stand, number), self.reach, key);
-            self.layers.extend(layer);
-            self.next = [number, i + 1];
+            self.land.layers.extend(layer);
         } else {
             let lawn = biome
                 .grass
@@ -271,31 +308,32 @@ impl<S: Copy, L: Copy> Groundwork<S, L> {
                 .and_then(|grass| nursery.add_lawn(grass, self.seed));
             if let Some((id, [size, far])) = lawn {
                 let cover = (Cover::Lawn(id), number);
-                self.layers
+                self.land
+                    .layers
                     .push(Layer::new(cover, size, far.min(self.reach), key));
             }
-            self.next = [number + 1, 0];
         }
 
-        self.next[0] >= self.biomes.len()
+        self.todo.is_empty()
     }
 
     /// How many stands and grasses are grown, and how many there are in all.
     #[must_use]
     pub fn progress(&self) -> [usize; 2] {
-        let sizes = self.biomes.iter().map(|biome| biome.stands.len() + 1);
-        let done: usize = sizes.clone().take(self.next[0]).sum();
+        let all = self.biomes.iter().map(|biome| biome.stands.len() + 1).sum();
 
-        [done + self.next[1], sizes.sum()]
+        [all - self.todo.len(), all]
+    }
+
+    /// The land with what is grown so far, to follow the camera while the rest grows.
+    pub const fn land_mut(&mut self) -> &mut Land<S, L> {
+        &mut self.land
     }
 
     /// The land, with what is grown so far.
     #[must_use]
     pub fn finish(self) -> Land<S, L> {
-        Land {
-            layers: self.layers,
-            budget: 2500,
-        }
+        self.land
     }
 }
 
@@ -679,5 +717,32 @@ mod tests {
             .filter(|(_, square)| *square == [0, 0])
             .count();
         assert_eq!(under, stands + 1, "{:?}", squares.0);
+    }
+
+    /// The grass of the biome under the camera grows first, and its plants show before the rest
+    /// has grown.
+    #[test]
+    fn the_biome_in_view_grows_first() {
+        let mut squares = Squares::default();
+        let biomes = [crate::biome::woodland(), crate::biome::meadows()];
+        let mut work = Groundwork::new(&biomes, Seed(3), 300.0);
+        let eye = Vec3::new(80.0, 0.0, 0.0);
+        work.nearest_first(Vec2::new(eye.x, eye.z), &halves);
+        assert!(!work.step(&mut squares));
+
+        let land = work.land_mut();
+        assert!(matches!(land.layers[1].cover, Cover::Lawn(_)));
+        assert_eq!(land.layers[1].biome, 1);
+        land.update(&mut squares, eye, &halves);
+        assert!(
+            squares.0.iter().any(|&(lawn, _)| lawn == 1),
+            "{:?}",
+            squares.0
+        );
+
+        while !work.step(&mut squares) {}
+        assert_eq!(work.progress(), [work.progress()[1]; 2]);
+        let last = work.land_mut().layers.last().map(|layer| layer.biome);
+        assert_eq!(last, Some(0));
     }
 }

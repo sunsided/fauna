@@ -376,8 +376,9 @@ impl Stage {
     /// All biomes, without end.
     fn show_land(&mut self, request: &Request) {
         let land = Land::new(request.seed);
-        let work = Groundwork::new(&Biome::presets(), Seed(request.seed), land::VIEW);
+        let mut work = Groundwork::new(&Biome::presets(), Seed(request.seed), land::VIEW);
         let start = land.clearing();
+        work.nearest_first(start, &|x, z| land.spot(x, z));
         self.center = Vec3::new(start.x, land.height(start) + 3.0, start.y);
         self.size = 14.0;
         self.growing = Some((land, work));
@@ -408,8 +409,11 @@ impl Stage {
     /// Grow what comes into view for a camera at `eye`. Returns whether all of it is there.
     pub fn travel(&mut self, gfx: &mut Graphics, eye: Vec3) -> bool {
         if let Some((land, work)) = &mut self.growing {
-            // One species a frame, so that the window keeps answering while the land grows.
+            // One species a frame, so that the window keeps answering while the land grows, and
+            // the plants of those grown already show.
             self.pieces.update(gfx, *land, eye);
+            let spot = |x, z| land.spot(x, z);
+            work.land_mut().update(&mut self.plants, eye, &spot);
             if Landscape::grow(work, gfx, &mut self.plants)
                 && let Some((land, work)) = self.growing.take()
             {
