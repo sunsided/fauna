@@ -13,20 +13,58 @@ use game_toolkit::prelude::{
     Camera, Color, Fog, Frame, Graphics, HDR_FORMAT, Lights, PostEffect, PostEffectId, PostPass,
     PostStage, transform, wgpu,
 };
-use glam::Vec3;
+use glam::{Vec2, Vec3};
 
-use crate::math::{self, count};
+use self::cloud_pass::CloudPass;
+use self::view::SkyView;
+use crate::math::{self, count, float};
+use crate::seed::{Key, Purpose, Seed};
 use crate::sky::{Daylight, LUMINANCE, Light};
+
+mod cloud_pass;
+mod view;
 
 /// The shader.
 const WGSL: &str = include_str!("../shaders/atmosphere.wgsl");
-/// Width and height of the sky view.
-const VIEW: [u32; 2] = [128, 64];
 /// The sun's radius on the sky, in radians: larger than the real one, which would be a few
 /// pixels.
 const DISC: f32 = 0.012;
+/// The moon's radius on the sky, in radians: larger than the real one, like the sun's.
+const MOON_DISC: f32 = 0.016;
 /// How strong shafts of sunlight are, through gaps in leaves and in the fog.
 const SHAFTS: f32 = 0.12;
+/// How far the eye adapts to the dark: light `b` times as bright as at [`DUSK`] looks `b` to
+/// the power of 1 minus this.
+const ADAPTATION: f32 = 0.5;
+/// How bright it is against a sun 60° up when the eye starts to adapt: by day, haze and clouds
+/// leave it as it is.
+const DUSK: f32 = 0.25;
+/// The most the eye brightens the night: it stays dark.
+const NIGHT_EXPOSURE: f32 = 6.0;
+/// How high clouds are, in metres: the middle of their layer in `atmosphere.wgsl`.
+const CLOUDS: f32 = 2750.0;
+/// How fast clouds change, in cells of their noise per second: a cloud takes minutes to form or
+/// fade.
+const CHANGE: f32 = 0.004;
+/// Cells of smooth noise along each edge of the noise the clouds are made of; it repeats after
+/// that many. Mirrored in `atmosphere.wgsl`.
+const NOISE_CELLS: u32 = 16;
+/// Texels per cell of that noise.
+const NOISE_TEXELS: u32 = 4;
+/// How far the sun or the moon moves, in radians, before the light of the scene is worked out
+/// again. The sky view follows it every frame.
+const STILL: f32 = 0.004;
+
+/// The clouds of a sky.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Clouds {
+    /// How much of the sky they cover, from 0 for none to 1.
+    pub cover: f32,
+    /// How far the wind has carried them, in metres along x and z.
+    pub drift: Vec2,
+    /// How long they have lived, in seconds: as it grows, they form, merge and fade.
+    pub age: f32,
+}
 
 /// Mirrors `Atmosphere` in `atmosphere.wgsl`.
 #[repr(C)]
@@ -44,14 +82,99 @@ struct Uniform {
     fog: [f32; 4],
     /// Where the sun is on the screen, and how strong its shafts of light are there.
     shafts: [f32; 4],
+    /// Towards the moon, and the cosine of its radius on the sky.
+    moon: [f32; 4],
+    /// The light of the moon's face where the sun lights it.
+    moon_face: [f32; 4],
+    /// Towards the light of the scene, and how much the shadow of a cloud dims the scene.
+    lamp: [f32; 4],
+    /// Towards the light of the clouds: the sun, or the moon when it is brighter up there. How
+    /// far they have changed, in cells of their noise.
+    cloud_lamp: [f32; 4],
+    /// That light, and how much the eye brightens everything, adapted to the dark.
+    cloud_light: [f32; 4],
+    /// The light of the whole sky, and how blind to colour the eye is in it.
+    sky_light: [f32; 4],
+    /// How much of the sky the clouds cover, and how far the wind has carried them in km.
+    clouds: [f32; 4],
+    /// Turns directions in the world into directions on the sky of the stars, by columns.
+    stars: [[f32; 4]; 3],
+}
+
+/// What the light of a moment comes to, worked out on the CPU.
+#[derive(Clone, Copy, Debug)]
+struct Summary {
+    /// The daylight it is for.
+    daylight: Daylight,
+    /// The colour of the horizon, linear.
+    horizon: Vec3,
+    /// The light of the sun, linear.
+    sun_light: Vec3,
+    /// The light of the moon's face.
+    moon_face: Vec3,
+    /// The light of the lamp and the sky against a sun 60° up.
+    light: Light,
+    /// The light of the whole sky.
+    sky_light: Vec3,
+    /// Towards the light of the clouds, and that light.
+    cloud_lamp: (Vec3, Vec3),
+    /// How much the eye brightens everything, adapted to the dark.
+    exposure: f32,
+    /// How blind to colour the eye is in this light, from 0 by day to 1 by the moon.
+    colorless: f32,
+    /// How much the shadow of a cloud dims the scene: the share of its light that comes from
+    /// the lamp.
+    shadow: f32,
+}
+
+impl Summary {
+    /// The light of `daylight`.
+    fn new(daylight: Daylight) -> Self {
+        let light = daylight.light();
+        let lamp = daylight.lamp();
+        let [sun, moon] = daylight.light_above(CLOUDS);
+        let brightness = |c: Vec3| c.dot(LUMINANCE);
+        let cloud_lamp = if brightness(moon) > brightness(sun) {
+            (daylight.moon, moon)
+        } else {
+            (daylight.sun, sun)
+        };
+        // Roughly how much of the light on the ground comes from the lamp and from the sky.
+        let direct = 0.55 * brightness(light.sun) * (lamp.y / 0.866).clamp(0.0, 1.0);
+        let ambient = 0.45 * brightness(light.sky);
+        let level = ((direct + ambient) / DUSK).clamp(1e-6, 1.0);
+
+        Self {
+            daylight,
+            horizon: daylight.horizon(),
+            sun_light: daylight.sun_light(),
+            moon_face: daylight.moon_face(),
+            light,
+            sky_light: daylight.sky_light(),
+            cloud_lamp,
+            exposure: math::powf(level, -ADAPTATION).min(NIGHT_EXPOSURE),
+            colorless: 1.0 - math::smoothstep(0.016, 0.4, level),
+            shadow: direct / (direct + ambient).max(1e-6),
+        }
+    }
+
+    /// Whether it still holds for `daylight`, near enough.
+    fn holds_for(&self, daylight: &Daylight) -> bool {
+        let was = &self.daylight;
+        was.haze.to_bits() == daylight.haze.to_bits()
+            && (was.sun - daylight.sun).length() < STILL
+            && (was.moon - daylight.moon).length() < STILL
+    }
 }
 
 /// The sky and the fog of a scene. Make it once with [`Self::new`], call [`Self::update`] each
 /// frame after moving the camera, and draw the sky with [`Self::draw_sky`] after clearing, before
 /// the meshes.
 pub struct Atmosphere {
-    /// The sky view, [`VIEW`] texels.
-    texture: wgpu::Texture,
+    /// The sky view.
+    view: SkyView,
+    /// The clouds, at half the resolution.
+    clouds: CloudPass,
     /// The [`Uniform`].
     uniform: wgpu::Buffer,
     /// The uniform and the sky view, for the sky and the fog.
@@ -64,12 +187,10 @@ pub struct Atmosphere {
     has_depth: Rc<Cell<Option<bool>>>,
     /// The daylight the sky view shows.
     shown: Option<Daylight>,
-    /// The colour of the horizon, linear.
-    horizon: Vec3,
-    /// The light of the sun, linear.
-    sun_light: Vec3,
-    /// The light of the sun and the sky against a sun 60° up.
-    light: Light,
+    /// The light of the scene, for about the daylight shown.
+    summary: Option<Summary>,
+    /// How overcast the sky is, from 0 to 1: how much the clouds take of the sun's light.
+    overcast: f32,
 }
 
 impl Atmosphere {
@@ -81,16 +202,19 @@ impl Atmosphere {
             label: Some("atmosphere.wgsl"),
             source: wgpu::ShaderSource::Wgsl(WGSL.into()),
         });
-        let (texture, uniform, layout, bind_group) = resources(device);
+        let view = SkyView::new(device);
+        let noise = noise_volume(device, gfx.queue());
+        let (uniform, layout, bind_group) = resources(device, &view.view(), &noise);
         let format = if gfx.hdr_active() {
             HDR_FORMAT
         } else {
             gfx.surface_format()
         };
+        let clouds = CloudPass::new(device, &module, &layout);
         let sky = full_screen(
             device,
             &module,
-            &[&layout],
+            &[&layout, clouds.layout()],
             "fs_sky",
             format,
             gfx.multisample(),
@@ -109,66 +233,99 @@ impl Atmosphere {
         let fog = gfx.add_post_effect(PostStage::Scene, effect);
 
         Self {
-            texture,
+            view,
+            clouds,
             uniform,
             bind_group,
             sky,
             fog,
             has_depth,
             shown: None,
-            horizon: Vec3::ZERO,
-            sun_light: Vec3::ZERO,
-            light: Light {
-                sun: Vec3::ONE,
-                sky: Vec3::ONE,
-            },
+            summary: None,
+            overcast: 0.0,
         }
     }
 
-    /// Show `daylight` with `fog` (its colour is taken from the sky) from where the camera of
-    /// `gfx` is now. Sets the fog of `gfx.lights` too: none where the fog effect does the work,
-    /// else the shaders' fog in the colour of the horizon. Call it each frame, after moving the
-    /// camera and setting the lights.
-    pub fn update(&mut self, gfx: &mut Graphics, daylight: Daylight, fog: Fog) {
+    /// Show `daylight` and `clouds` with `fog` (its colour is taken from the sky) from where the
+    /// camera of `gfx` is now. Sets the fog of `gfx.lights` too: none where the fog effect does
+    /// the work, else the shaders' fog in the colour of the horizon. Call it each frame, after
+    /// moving the camera and setting the lights.
+    pub fn update(&mut self, gfx: &mut Graphics, daylight: Daylight, clouds: Clouds, fog: Fog) {
         if self.shown != Some(daylight) {
-            self.paint(gfx, daylight);
+            self.view.paint(gfx, &daylight);
+            self.shown = Some(daylight);
         }
+        let summary = match self.summary {
+            Some(summary) if summary.holds_for(&daylight) => summary,
+            _ => Summary::new(daylight),
+        };
+        self.summary = Some(summary);
+        // Scattered clouds cast shadows of their own; a closed layer takes the sun's light, and
+        // its crisp shadows, from all the land.
+        self.overcast = math::smoothstep(0.4, 1.0, clouds.cover);
+        let has_depth = self.has_depth.get() == Some(true);
+        let uniform = self.uniform(gfx, (daylight, clouds, fog), summary, has_depth);
+        gfx.queue()
+            .write_buffer(&self.uniform, 0, bytemuck::bytes_of(&uniform));
+        if clouds.cover > 0.0 {
+            self.clouds.march(gfx, &self.bind_group);
+        }
+        let horizon = self.horizon();
+        let [r, g, b] = horizon.to_array().map(srgb);
+        gfx.lights.fog = (!has_depth).then_some(Fog {
+            color: Color::rgb(r, g, b),
+            ..fog
+        });
+    }
+
+    /// The [`Uniform`] for `daylight`, `clouds` and `fog` seen through the camera of `gfx`.
+    fn uniform(
+        &self,
+        gfx: &Graphics,
+        (daylight, clouds, fog): (Daylight, Clouds, Fog),
+        summary: Summary,
+        has_depth: bool,
+    ) -> Uniform {
         let camera = &gfx.camera3d;
         let view_proj = if gfx.reversed_z() {
             camera.view_proj_reversed_z()
         } else {
             camera.view_proj()
         };
-        let has_depth = self.has_depth.get() == Some(true);
         let sun = daylight.sun.normalize_or(Vec3::Y);
         let mist = fog.height.map_or([0.0, 1.0, 0.0], |h| {
             [h.base, h.falloff.max(1e-4), h.density]
         });
-        let uniform = Uniform {
+        let row = |v: Vec3, w: f32| [v.x, v.y, v.z, w];
+        let stars = daylight.stars.transpose();
+        let drift = clouds.drift / 1000.0;
+        Uniform {
             inv_view_proj: transform::inverse(&view_proj).unwrap_or_default(),
-            eye: [
-                camera.eye[0],
-                camera.eye[1],
-                camera.eye[2],
+            eye: row(
+                Vec3::from(camera.eye),
                 f32::from(u8::from(gfx.reversed_z())),
-            ],
-            sun: [sun.x, sun.y, sun.z, math::cos(DISC)],
-            disc: [
-                self.sun_light.x,
-                self.sun_light.y,
-                self.sun_light.z,
-                f32::from(u8::from(has_depth)),
-            ],
+            ),
+            sun: row(sun, math::cos(DISC)),
+            disc: row(summary.sun_light, f32::from(u8::from(has_depth))),
             fog: [fog.density, mist[0], mist[1], mist[2]],
-            shafts: shafts(&view_proj, Vec3::from(camera.eye), sun),
-        };
-        gfx.queue()
-            .write_buffer(&self.uniform, 0, bytemuck::bytes_of(&uniform));
-        let [r, g, b] = self.horizon.to_array().map(srgb);
-        gfx.lights.fog = (!has_depth).then_some(Fog {
-            color: Color::rgb(r, g, b),
-            ..fog
-        });
+            shafts: shafts(&view_proj, Vec3::from(camera.eye), sun, 1.0 - self.overcast),
+            moon: row(daylight.moon.normalize_or(Vec3::Y), math::cos(MOON_DISC)),
+            moon_face: row(summary.moon_face, 0.0),
+            lamp: row(daylight.lamp(), summary.shadow * (1.0 - self.overcast)),
+            cloud_lamp: row(
+                summary.cloud_lamp.0.normalize_or(Vec3::Y),
+                clouds.age * CHANGE,
+            ),
+            cloud_light: row(summary.cloud_lamp.1, summary.exposure),
+            sky_light: row(summary.sky_light, summary.colorless),
+            clouds: [
+                clouds.cover.clamp(0.0, 1.0),
+                drift.x,
+                drift.y,
+                self.overcast,
+            ],
+            stars: [stars.x_axis, stars.y_axis, stars.z_axis].map(|c| row(c, 0.0)),
+        }
     }
 
     /// Draw the sky into the 3D scene of `frame`: after its clear, before anything else.
@@ -177,6 +334,7 @@ impl Atmosphere {
             let mut render = pass.begin_render_pass("fauna.sky");
             render.set_pipeline(&self.sky);
             render.set_bind_group(0, &self.bind_group, &[]);
+            render.set_bind_group(1, self.clouds.bind_group(), &[]);
             render.draw(0..3, 0..1);
         });
     }
@@ -187,54 +345,49 @@ impl Atmosphere {
         gfx.set_post_effect_enabled(self.fog, on && self.has_depth.get() != Some(false));
     }
 
-    /// The light of the sun after the air, linear: for the scene's directional light.
+    /// The light of the sun after the air, linear.
     #[must_use]
     pub fn sun_light(&self) -> Vec3 {
-        self.sun_light
+        self.summary.map_or(Vec3::ZERO, |s| s.sun_light)
     }
 
-    /// Colour the sun and the ambient light of `lights` like the sky, and scale their strengths
-    /// by how bright they are against a sun 60° up (see [`Daylight::light`]). Set `lights` for
-    /// that height first; call it after [`Self::update`].
+    /// Colour the directional and the ambient light of `lights` like the sun or the moon and the
+    /// sky, and scale their strengths by how bright they are against a sun 60° up (see
+    /// [`Daylight::light`]), brightened as the eye adapts to the dark. Set `lights` for a sun at
+    /// that height first, pointing at [`Daylight::lamp`]; call it after [`Self::update`].
     pub fn light_scene(&self, lights: &mut Lights) {
+        let Some(summary) = self.summary else {
+            return;
+        };
+        let light = summary.light;
+        let direct = 1.0 - self.overcast;
         if let Some(sun) = lights.directional.as_mut() {
-            recolor(&mut sun.color, &mut sun.intensity, self.light.sun);
+            recolor(
+                &mut sun.color,
+                &mut sun.intensity,
+                light.sun * summary.exposure * direct,
+            );
         }
+        // Under clouds the sky's light turns grey, and a little brighter with the sunlight they
+        // scatter.
+        let grey = Vec3::splat(light.sky.dot(LUMINANCE));
+        let sky = light.sky.lerp(grey, self.overcast) * (1.0 + 0.15 * self.overcast);
         recolor(
             &mut lights.ambient,
             &mut lights.ambient_intensity,
-            self.light.sky,
+            sky * summary.exposure,
         );
     }
 
-    /// The colour of the horizon, linear: the colour of distant things.
+    /// The colour of the horizon, linear, as the eye sees it: the colour of distant things.
+    /// Mirrors `haze` in `atmosphere.wgsl`.
     #[must_use]
     pub fn horizon(&self) -> Vec3 {
-        self.horizon
-    }
-
-    /// Work out the sky view for `daylight` and upload it.
-    fn paint(&mut self, gfx: &Graphics, daylight: Daylight) {
-        let texels: Vec<u16> = daylight
-            .sky_view(VIEW[0], VIEW[1])
-            .iter()
-            .flatten()
-            .map(|&c| half(c))
-            .collect();
-        gfx.queue().write_texture(
-            self.texture.as_image_copy(),
-            bytemuck::cast_slice(&texels),
-            wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(VIEW[0] * 8),
-                rows_per_image: Some(VIEW[1]),
-            },
-            self.texture.size(),
-        );
-        self.horizon = daylight.horizon();
-        self.sun_light = daylight.sun_light();
-        self.light = daylight.light();
-        self.shown = Some(daylight);
+        self.summary.map_or(Vec3::ZERO, |s| {
+            let clear = s.horizon * s.exposure;
+            let grey = Vec3::splat(clear.dot(LUMINANCE));
+            clear.lerp(grey, self.overcast) * (1.0 - 0.8 * self.overcast)
+        })
     }
 }
 
@@ -313,29 +466,72 @@ impl PostEffect for FogEffect {
     }
 }
 
-/// The sky view, the uniform, the layout of group 0 and group 0 itself.
-fn resources(
-    device: &wgpu::Device,
-) -> (
-    wgpu::Texture,
-    wgpu::Buffer,
-    wgpu::BindGroupLayout,
-    wgpu::BindGroup,
-) {
+/// Smooth noise from 0 to 1 that repeats after [`NOISE_CELLS`] cells, [`NOISE_TEXELS`] texels a
+/// cell: what the clouds are made of. Looked up, it costs a fraction of working it out per sample.
+fn noise_volume(device: &wgpu::Device, queue: &wgpu::Queue) -> wgpu::TextureView {
+    let key = Key::new(Seed(0x000c_10d5));
+    let wrap = |i: u32| i % NOISE_CELLS;
+    let corner = |x: u32, y: u32, z: u32| {
+        let cell = (wrap(z) * NOISE_CELLS + wrap(y)) * NOISE_CELLS + wrap(x);
+        key.child(cell).unit(Purpose::Chance)
+    };
+    let size = NOISE_CELLS * NOISE_TEXELS;
+    let mut texels = Vec::with_capacity(math::index(size * size * size));
+    for z in 0..size {
+        for y in 0..size {
+            for x in 0..size {
+                // The middle of the texel, in cells.
+                let at = (Vec3::new(float(x), float(y), float(z)) + 0.5) / float(NOISE_TEXELS);
+                let cell = at.floor();
+                let t = at - cell;
+                let t = t * t * (Vec3::splat(3.0) - t * 2.0);
+                let [cx, cy, cz] = [cell.x, cell.y, cell.z].map(|c| math::round(c, size));
+                let edge = |dy, dz| {
+                    math::lerp(
+                        corner(cx, cy + dy, cz + dz),
+                        corner(cx + 1, cy + dy, cz + dz),
+                        t.x,
+                    )
+                };
+                let face = |dz| math::lerp(edge(0, dz), edge(1, dz), t.y);
+                texels.push(math::unorm8(math::lerp(face(0), face(1), t.z)));
+            }
+        }
+    }
     let texture = device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("fauna.sky_view"),
+        label: Some("fauna.cloud_noise"),
         size: wgpu::Extent3d {
-            width: VIEW[0],
-            height: VIEW[1],
-            depth_or_array_layers: 1,
+            width: size,
+            height: size,
+            depth_or_array_layers: size,
         },
         mip_level_count: 1,
         sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::Rgba16Float,
+        dimension: wgpu::TextureDimension::D3,
+        format: wgpu::TextureFormat::R8Unorm,
         usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
         view_formats: &[],
     });
+    queue.write_texture(
+        texture.as_image_copy(),
+        &texels,
+        wgpu::TexelCopyBufferLayout {
+            offset: 0,
+            bytes_per_row: Some(size),
+            rows_per_image: Some(size),
+        },
+        texture.size(),
+    );
+    texture.create_view(&wgpu::TextureViewDescriptor::default())
+}
+
+/// The uniform, the layout of group 0 and group 0 itself, with the sky view `view` and the
+/// clouds' `noise`.
+fn resources(
+    device: &wgpu::Device,
+    view: &wgpu::TextureView,
+    noise: &wgpu::TextureView,
+) -> (wgpu::Buffer, wgpu::BindGroupLayout, wgpu::BindGroup) {
     let uniform = device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("fauna.atmosphere"),
         size: u64::from(count(size_of::<Uniform>())),
@@ -349,7 +545,15 @@ fn resources(
         min_filter: wgpu::FilterMode::Linear,
         ..Default::default()
     });
-    let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+    let repeat = device.create_sampler(&wgpu::SamplerDescriptor {
+        label: Some("fauna.cloud_noise"),
+        address_mode_u: wgpu::AddressMode::Repeat,
+        address_mode_v: wgpu::AddressMode::Repeat,
+        address_mode_w: wgpu::AddressMode::Repeat,
+        mag_filter: wgpu::FilterMode::Linear,
+        min_filter: wgpu::FilterMode::Linear,
+        ..Default::default()
+    });
     let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("fauna.atmosphere"),
         layout: &layout,
@@ -360,15 +564,23 @@ fn resources(
             },
             wgpu::BindGroupEntry {
                 binding: 1,
-                resource: wgpu::BindingResource::TextureView(&view),
+                resource: wgpu::BindingResource::TextureView(view),
             },
             wgpu::BindGroupEntry {
                 binding: 2,
                 resource: wgpu::BindingResource::Sampler(&sampler),
             },
+            wgpu::BindGroupEntry {
+                binding: 3,
+                resource: wgpu::BindingResource::TextureView(noise),
+            },
+            wgpu::BindGroupEntry {
+                binding: 4,
+                resource: wgpu::BindingResource::Sampler(&repeat),
+            },
         ],
     });
-    (texture, uniform, layout, bind_group)
+    (uniform, layout, bind_group)
 }
 
 /// A depth texture of one texel.
@@ -391,7 +603,8 @@ pub(super) fn stand_in(device: &wgpu::Device) -> wgpu::TextureView {
         .create_view(&wgpu::TextureViewDescriptor::default())
 }
 
-/// The layout of group 0: the [`Uniform`], the sky view and its sampler.
+/// The layout of group 0: the [`Uniform`], the sky view and its sampler, and the clouds' noise and
+/// its sampler.
 fn air_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
     let stages = wgpu::ShaderStages::VERTEX_FRAGMENT;
     device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -419,6 +632,22 @@ fn air_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
             },
             wgpu::BindGroupLayoutEntry {
                 binding: 2,
+                visibility: stages,
+                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 3,
+                visibility: stages,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                    view_dimension: wgpu::TextureViewDimension::D3,
+                    multisampled: false,
+                },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 4,
                 visibility: stages,
                 ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                 count: None,
@@ -485,8 +714,9 @@ pub(super) fn full_screen(
 }
 
 /// Where the sun in direction `sun` is on the screen of `view_proj` from `eye`, and how strong its
-/// shafts of light are: none when it is behind the camera or far off the screen.
-fn shafts(view_proj: &[[f32; 4]; 4], eye: Vec3, sun: Vec3) -> [f32; 4] {
+/// shafts of light are, at most `strength`: none when it is behind the camera or far off the
+/// screen.
+fn shafts(view_proj: &[[f32; 4]; 4], eye: Vec3, sun: Vec3, strength: f32) -> [f32; 4] {
     let far = eye + sun * 1000.0;
     let m = view_proj;
     let clip = |row: usize| m[0][row] * far.x + m[1][row] * far.y + m[2][row] * far.z + m[3][row];
@@ -497,7 +727,12 @@ fn shafts(view_proj: &[[f32; 4]; 4], eye: Vec3, sun: Vec3) -> [f32; 4] {
     let [x, y] = [clip(0) / w, clip(1) / w];
     let off = x.abs().max(y.abs());
 
-    [x, y, SHAFTS * (1.0 - math::smoothstep(1.0, 1.8, off)), 0.0]
+    [
+        x,
+        y,
+        SHAFTS * strength * (1.0 - math::smoothstep(1.0, 1.8, off)),
+        0.0,
+    ]
 }
 
 /// Give a light of `color` and `intensity` the colour of `light`, and scale it by the brightness

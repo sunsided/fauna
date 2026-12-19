@@ -32,7 +32,7 @@ use crate::mesh::{Finish, LEVELS, PlantMesh};
 use crate::seed::{Key, Purpose, Seed};
 use crate::species::{Habit, Species};
 use crate::surface::Host;
-pub use atmosphere::Atmosphere;
+pub use atmosphere::{Atmosphere, Clouds};
 use batch::Batch;
 use canopy::{Canopy, Crown};
 use cull::{Blend, Cells, View};

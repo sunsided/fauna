@@ -17,12 +17,16 @@
 //! G turns the look of a film ([`Grade`]) on and off. Keys 1 to 4 choose the [`Quality`], from Low to Ultra. Smooth leaf edges (MSAA) follow it only
 //! at start: `--quality low|medium|high|ultra`.
 //!
+//! T lets time pass, a day in four minutes, and stops it again: the sun sets, the moon and the
+//! stars come out, and the clouds that drift over the land turn from white to grey. `--time 21.5`
+//! starts at another hour of the day, `--moon 0.25` with another moon: 0 new, 0.5 full.
+//!
 //! Run it with `task example:ecs`.
 
 use fauna::render::{LawnId, floor_material, floor_vertex};
 use fauna::{
-    Atmosphere, Biome, Daylight, Finish, Floor, Grade, Groundwork, Landscape, Look, Occlusion,
-    Plants, Quality, Seed, SpeciesId, Spot, biome, floor, math,
+    Atmosphere, Biome, Clouds, Daylight, Finish, Floor, Grade, Groundwork, Landscape, Look,
+    Occlusion, Plants, Quality, Seed, SpeciesId, Spot, biome, floor, math,
 };
 use game_toolkit::prelude::{
     AppConfig, ChannelQueue, Color, Context, DirectionalLight, DirectionalShadow, Fog, Frame, Game,
@@ -106,10 +110,25 @@ const MAX_FRAME_TIME: std::time::Duration = std::time::Duration::from_millis(250
 /// The colour of the sky and the fog, where the sky of scattered sunlight cannot be drawn.
 const MIST: [f32; 3] = [0.66, 0.74, 0.70];
 
-/// The direction towards the sun: in the afternoon, about 28° up, so that shadows are long.
-fn sun() -> Vec3 {
-    Vec3::new(0.55, 0.47, 0.69).normalize()
-}
+/// The hour of the day at start: in the afternoon, with the sun about 28° up, so that shadows
+/// are long.
+const AFTERNOON: f32 = 15.6;
+/// How far the sky is turned around, in radians, so that the walker sets out with the sun on its
+/// right.
+const TURN: f32 = 1.834;
+/// How fast time passes when it does: a day in four minutes.
+const HOURS_PER_SECOND: f32 = 0.1;
+/// How much faster clouds live while time passes.
+const HASTE: f32 = 20.0;
+/// How old the moon is at start, as a share of its cycle: nearly full, high in the sky at
+/// midnight.
+const MOON_AGE: f32 = 0.45;
+/// Hours from one new moon to the next.
+const MOON_CYCLE: f32 = 29.53 * 24.0;
+/// How much of the sky the clouds cover.
+const CLOUD_COVER: f32 = 0.4;
+/// Where the wind carries the clouds, in metres per second.
+const CLOUD_WIND: Vec2 = Vec2::new(14.0, 5.0);
 
 /// Rolling hills; woodland where [`wild`] is high, meadows elsewhere.
 fn spot(x: f32, z: f32) -> Spot {
@@ -168,6 +187,16 @@ struct EcsLand {
     atmosphere: Atmosphere,
     /// Shade where things meet.
     occlusion: Occlusion,
+    /// The time of day, in hours from midnight.
+    hour: f32,
+    /// Whether time passes.
+    passing: bool,
+    /// How old the moon is, as a share of its cycle: 0 new, 0.5 full.
+    moon: f32,
+    /// How far the wind has carried the clouds, in metres along x and z.
+    drift: Vec2,
+    /// How long the clouds have lived, in seconds.
+    cloud_age: f32,
 }
 
 impl Game for EcsLand {
@@ -206,6 +235,15 @@ impl Game for EcsLand {
             film: true,
             atmosphere,
             occlusion,
+            hour: arg("--time")
+                .and_then(|hour| hour.parse().ok())
+                .unwrap_or(AFTERNOON),
+            passing: false,
+            moon: arg("--moon")
+                .and_then(|age| age.parse().ok())
+                .unwrap_or(MOON_AGE),
+            drift: Vec2::ZERO,
+            cloud_age: 0.0,
         })
     }
 
@@ -218,6 +256,16 @@ impl Game for EcsLand {
             self.quality = Quality::ALL[i];
         }
         self.film ^= ctx.input.key_pressed(Key::KeyG);
+        self.passing ^= ctx.input.key_pressed(Key::KeyT);
+        if self.passing {
+            let hours = dt * HOURS_PER_SECOND;
+            self.hour = (self.hour + hours).rem_euclid(24.0);
+            self.moon = (self.moon + hours / MOON_CYCLE).rem_euclid(1.0);
+        }
+        // While time passes, clouds live faster too, though not as fast as the clock.
+        let haste = if self.passing { HASTE } else { 1.0 };
+        self.drift += CLOUD_WIND * dt * haste;
+        self.cloud_age += dt * haste;
         if let Some((plants, _)) = &mut self.world.states.flora.0 {
             ctx.gfx.tonemap.exposure = plants.exposure(dt);
         }
@@ -275,9 +323,13 @@ impl Game for EcsLand {
             (true, Quality::Low) => "off at Low",
             (true, _) => "on",
         };
+        let minutes = math::round(self.hour * 60.0, 24 * 60 - 1);
+        let time = if self.passing { "passes" } else { "stands" };
         let label = format!(
-            "Quality: {:?} (keys 1 to 4), film look {film} (G)",
-            self.quality
+            "Quality: {:?} (keys 1 to 4), film look {film} (G), {:02}:{:02}, time {time} (T)",
+            self.quality,
+            minutes / 60,
+            minutes % 60,
         );
         // The label is drawn with the scene, so it shrinks with it to keep its size in the window.
         let scale = math::float(gfx.size().1) / math::float(gfx.window_size().1.max(1));
@@ -300,14 +352,15 @@ impl EcsLand {
         gfx.camera3d.target = (eye + ahead).to_array();
         gfx.camera3d.near = 0.1;
         gfx.camera3d.far = GROUND + 300.0;
-        light(gfx, eye, ahead);
+        let daylight = Daylight::at(self.hour, self.moon, 1.0).turned(TURN);
+        light(gfx, eye, ahead, daylight.lamp());
         if let Some(fog) = gfx.lights.fog {
-            let daylight = Daylight {
-                sun: sun(),
-                haze: 1.0,
-                night: false,
+            let clouds = Clouds {
+                cover: CLOUD_COVER,
+                drift: self.drift,
+                age: self.cloud_age,
             };
-            self.atmosphere.update(gfx, daylight, fog);
+            self.atmosphere.update(gfx, daylight, clouds, fog);
             self.atmosphere.light_scene(&mut gfx.lights);
         }
 
@@ -321,8 +374,9 @@ impl EcsLand {
     }
 }
 
-/// Sun, sky light, fog and the areas of the shadow maps, around `eye` looking `ahead`.
-fn light(gfx: &mut Graphics, eye: Vec3, ahead: Vec3) {
+/// Light from `lamp`, sky light, fog and the areas of the shadow maps, around `eye` looking
+/// `ahead`.
+fn light(gfx: &mut Graphics, eye: Vec3, ahead: Vec3, lamp: Vec3) {
     let area = |radius: f32| DirectionalShadow {
         center: (eye + ahead * radius * 0.7).to_array(),
         radius,
@@ -333,7 +387,7 @@ fn light(gfx: &mut Graphics, eye: Vec3, ahead: Vec3) {
         ambient: Color::rgb(0.80, 0.90, 1.0),
         ambient_intensity: 0.6,
         directional: Some(DirectionalLight {
-            direction: sun().to_array(),
+            direction: lamp.to_array(),
             color: Color::rgb(1.0, 0.95, 0.84),
             intensity: 1.75,
             shadow: Some(area(20.0)),
@@ -397,15 +451,21 @@ fn ground(gfx: &mut Graphics, middle: Vec2) -> Vec<MeshId> {
     pieces
 }
 
-/// The quality named after `--quality`, or the default.
-fn quality_arg() -> Quality {
+/// The value after the option `name`, if it is given.
+fn arg(name: &str) -> Option<String> {
     let args: Vec<String> = std::env::args().collect();
     args.windows(2)
-        .find(|pair| pair[0] == "--quality")
-        .and_then(|pair| {
+        .find(|pair| pair[0] == name)
+        .map(|pair| pair[1].clone())
+}
+
+/// The quality named after `--quality`, or the default.
+fn quality_arg() -> Quality {
+    arg("--quality")
+        .and_then(|name| {
             Quality::ALL
                 .into_iter()
-                .find(|q| format!("{q:?}").eq_ignore_ascii_case(&pair[1]))
+                .find(|q| format!("{q:?}").eq_ignore_ascii_case(&name))
         })
         .unwrap_or_default()
 }

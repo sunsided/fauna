@@ -5,8 +5,14 @@
 //! way to each point of a ray, scattered towards the eye by air (Rayleigh) and haze (Mie), and
 //! dimmed again on the way to the eye. The result is a picture of the sky as seen from the
 //! ground, [`Daylight::sky_view`], which shaders look up by direction with [`sky_uv`].
+//!
+//! The moon lights the air the same way, only weaker. [`Daylight::at`] places the sun, the moon
+//! and the stars for an hour of the day, on a sky that turns around a tilted pole.
 
-use glam::Vec3;
+use std::cell::{OnceCell, RefCell};
+use std::rc::Rc;
+
+use glam::{Mat3, Vec3};
 
 use crate::math::{self, float};
 
@@ -32,49 +38,130 @@ const OZONE: Vec3 = Vec3::new(0.650e-6, 1.881e-6, 0.085e-6);
 const SUN: f32 = 14.0;
 /// Moonlight against sunlight.
 const MOON: f32 = 0.025;
+/// How bright the moon's face looks, against its light on the ground.
+const MOON_FACE: f32 = 0.6;
 /// The colour of moonlight, which looks blue to tired eyes.
 const MOON_TINT: Vec3 = Vec3::new(0.6, 0.72, 1.0);
 /// The faint light of a night sky without a moon: stars and distant towns.
 const NIGHT_GLOW: Vec3 = Vec3::new(0.006, 0.009, 0.02);
-/// Steps along a ray of the eye.
+/// Steps along a ray of the eye. Mirrored in `sky_view.wgsl`.
 const STEPS: u32 = 32;
 /// Steps along a ray to the sun, in the table of [`Transmittance`].
 const SUN_STEPS: u32 = 40;
 /// Heights and angles in the table of [`Transmittance`].
-const TABLE: [u32; 2] = [32, 64];
+pub(crate) const TABLE: [u32; 2] = [32, 64];
+/// The celestial pole, which the sky turns around: north, towards -z, 37° up.
+const POLE: Vec3 = Vec3::new(0.0, 0.6, -0.8);
+/// Where the sun stands at noon: due south, towards +z, on the celestial equator.
+const NOON_SKY: Vec3 = Vec3::new(0.0, 0.8, 0.6);
+/// A light lower than this on the sky lights nothing; its picture of the sky stays dark.
+const SET: f32 = -0.3;
+/// The lowest a scene's light comes from, as the sine of its angle above the horizon: lower, its
+/// shadows would stretch without end.
+const LOWEST: f32 = 0.05;
 
-/// The light and the air of a moment: where the sun is and how hazy it is.
+/// The light and the air of a moment: where the sun, the moon and the stars are, and how hazy it
+/// is. [`Self::at`] places them for an hour of the day.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Daylight {
-    /// Direction towards the sun, or the moon at night; unit length.
+    /// Towards the sun; unit length. Below the horizon at night.
     pub sun: Vec3,
+    /// Towards the moon; unit length.
+    pub moon: Vec3,
+    /// Turns the sky of the stars, as it stands at noon, to where it stands now.
+    pub stars: Mat3,
     /// How hazy it is: 1 as usual, 0 for clean air.
     pub haze: f32,
-    /// Moonlight in the place of the sun.
-    pub night: bool,
 }
 
 impl Daylight {
-    /// The sky seen from the ground, `width` by `height` texels, row by row, as linear red,
-    /// green and blue with 1 for alpha. Columns go from towards the sun to away from it; rows
-    /// from the horizon up to the zenith (see [`sky_uv`]).
+    /// The sky at `hour`, from 0 to 24, on a day at the equinox: the sun rises in the east
+    /// (+x) at 6, stands 53° up in the south (+z) at noon and sets in the west at 18. The moon is
+    /// `moon_age` of its cycle behind the sun: 0 for new, 0.5 for full.
+    #[must_use]
+    pub fn at(hour: f32, moon_age: f32, haze: f32) -> Self {
+        let turn = |share: f32| rotation(POLE, -share * std::f32::consts::TAU);
+        let stars = turn(hour / 24.0 - 0.5);
+        Self {
+            sun: stars * NOON_SKY,
+            // A little south of the sun's path, as the moon's tilted orbit takes it.
+            moon: stars * turn(moon_age) * (NOON_SKY - POLE * 0.05).normalize(),
+            stars,
+            haze,
+        }
+    }
+
+    /// The same sky turned around the vertical by `angle` radians, from +z towards +x.
+    #[must_use]
+    pub fn turned(self, angle: f32) -> Self {
+        let turn = rotation(Vec3::Y, angle);
+        Self {
+            sun: turn * self.sun,
+            moon: turn * self.moon,
+            stars: turn * self.stars,
+            ..self
+        }
+    }
+
+    /// The sky seen from the ground, twice `width` by `height` texels, row by row, as linear
+    /// red, green and blue with 1 for alpha: first what the sun lights, then what the moon
+    /// lights. In each, columns go from towards its light to away from it, and rows from the
+    /// horizon up to the zenith (see [`sky_uv`]).
     #[must_use]
     pub fn sky_view(&self, width: u32, height: u32) -> Vec<[f32; 4]> {
-        let air = Air::new(self);
-        let sun = self.sun.normalize_or(Vec3::Y);
-        // In a frame where the sun lies in the x-y plane.
-        let sun = Vec3::new((sun.x * sun.x + sun.z * sun.z).sqrt(), sun.y, 0.0);
-        let mut texels = Vec::with_capacity(math::index(width * height));
-        for row in 0..height {
-            let v = (float(row) + 0.5) / float(height);
-            let up = v * v * std::f32::consts::FRAC_PI_2;
-            for column in 0..width {
-                let around = (float(column) + 0.5) / float(width) * std::f32::consts::PI;
-                let (sin_up, cos_up) = math::sin_cos(up);
-                let (sin_around, cos_around) = math::sin_cos(around);
-                let look = Vec3::new(cos_up * cos_around, sin_up, cos_up * sin_around);
-                let light = air.scattered(look, sun) * self.brightness() + self.glow();
-                texels.push([light.x, light.y, light.z, 1.0]);
+        self.view(&Air::new(self), width, height, height)
+    }
+
+    /// The lights of the sky: the sun, with the glow of the night that needs no light, and the
+    /// moon. Each is where it is, how bright it is and how much glow it adds.
+    pub(crate) fn lights(&self) -> [(Vec3, Vec3, Vec3); 2] {
+        [
+            (self.sun.normalize_or(Vec3::Y), Vec3::splat(SUN), NIGHT_GLOW),
+            (
+                self.moon.normalize_or(Vec3::Y),
+                self.moon_brightness(),
+                Vec3::ZERO,
+            ),
+        ]
+    }
+
+    /// How much haze scatters per metre at the ground.
+    pub(crate) fn haze_scatter(&self) -> f32 {
+        HAZE * self.haze.clamp(0.2, 4.0)
+    }
+
+    /// The table of light let through towards the sun: rows by height, columns by angle, as in
+    /// `sky_view.wgsl`.
+    pub(crate) fn transmittance(&self) -> Vec<Vec3> {
+        Air::new(self).table.texels.clone()
+    }
+
+    /// [`Self::sky_view`] in `air`, only its lowest `rows` rows of each picture.
+    fn view(&self, air: &Air, width: u32, height: u32, rows: u32) -> Vec<[f32; 4]> {
+        let mut texels = Vec::with_capacity(math::index(width * rows * 2));
+        for (layer, (light, brightness, glow)) in self.lights().into_iter().enumerate() {
+            let is_moon = layer == 1;
+            // In a frame where the light lies in the x-y plane.
+            let light = Vec3::new((light.x * light.x + light.z * light.z).sqrt(), light.y, 0.0);
+            let is_dark = light.y < SET || brightness.max_element() <= 0.0;
+            for row in 0..rows {
+                let v = (float(row) + 0.5) / float(height);
+                let up = v * v * std::f32::consts::FRAC_PI_2;
+                for column in 0..width {
+                    let around = (float(column) + 0.5) / float(width) * std::f32::consts::PI;
+                    let (sin_up, cos_up) = math::sin_cos(up);
+                    let (sin_around, cos_around) = math::sin_cos(around);
+                    let look = Vec3::new(cos_up * cos_around, sin_up, cos_up * sin_around);
+                    let scattered = if is_dark {
+                        Vec3::ZERO
+                    } else if is_moon {
+                        night_vision(air.scattered(look, light) * brightness, brightness)
+                    } else {
+                        air.scattered(look, light) * brightness
+                    };
+                    let light = scattered + glow;
+                    texels.push([light.x, light.y, light.z, 1.0]);
+                }
             }
         }
         texels
@@ -84,23 +171,98 @@ impl Daylight {
     #[must_use]
     pub fn sun_light(&self) -> Vec3 {
         let air = Air::new(self);
-        let sun = self.sun.normalize_or(Vec3::Y);
-        air.table.at(0.0, sun.y) * self.brightness()
+        air.table.at(0.0, self.sun.normalize_or(Vec3::Y).y) * SUN
     }
 
-    /// The light from the sun and from the whole sky, each against the same light with the sun
-    /// 60° up: 1 in brightness there, less when it is lower. Scale the strengths of a scene's
-    /// lights by them, so that it keeps its look at that height and reddens towards evening.
+    /// The light of the moon on the ground, after the air.
+    #[must_use]
+    pub fn moon_light(&self) -> Vec3 {
+        let air = Air::new(self);
+        let brightness = self.moon_brightness();
+        night_vision(
+            air.table.at(0.0, self.moon.normalize_or(Vec3::Y).y) * brightness,
+            brightness,
+        )
+    }
+
+    /// The light of the moon's face where the sun lights it, after the air: for its disc.
+    #[must_use]
+    pub fn moon_face(&self) -> Vec3 {
+        let air = Air::new(self);
+        air.table.at(0.0, self.moon.normalize_or(Vec3::Y).y) * MOON_TINT * SUN * MOON * MOON_FACE
+    }
+
+    /// The light of the sun and of the moon `height` metres up, after the air: what lights
+    /// clouds there.
+    #[must_use]
+    pub fn light_above(&self, height: f32) -> [Vec3; 2] {
+        let air = Air::new(self);
+        let [sun, (moon, brightness, _)] = self.lights();
+        [
+            air.table.at(height, sun.0.y) * sun.1,
+            night_vision(air.table.at(height, moon.y) * brightness, brightness),
+        ]
+    }
+
+    /// The share of the moon's face that the sun lights, from 0 when new to 1 when full.
+    #[must_use]
+    pub fn moon_phase(&self) -> f32 {
+        let (sun, moon) = (
+            self.sun.normalize_or(Vec3::Y),
+            self.moon.normalize_or(Vec3::Y),
+        );
+        (1.0 - sun.dot(moon)) * 0.5
+    }
+
+    /// Towards the light of a scene: the sun, or the moon when it is brighter, never lower on the
+    /// sky than a few degrees.
+    #[must_use]
+    pub fn lamp(&self) -> Vec3 {
+        let toward = if self.is_moonlit() {
+            self.moon
+        } else {
+            self.sun
+        };
+        let toward = toward.normalize_or(Vec3::Y);
+        let flat = Vec3::new(toward.x, 0.0, toward.z).normalize_or(Vec3::X);
+        if toward.y >= LOWEST {
+            toward
+        } else {
+            flat * (1.0 - LOWEST * LOWEST).sqrt() + Vec3::Y * LOWEST
+        }
+    }
+
+    /// The light of [`Self::lamp`] on the ground.
+    #[must_use]
+    pub fn lamp_light(&self) -> Vec3 {
+        if self.is_moonlit() {
+            self.moon_light()
+        } else {
+            self.sun_light()
+        }
+    }
+
+    /// The light from the sun or the moon, whichever is brighter, and from the whole sky, each
+    /// against the light of a sun 60° up: 1 in brightness there, less when it is lower and far
+    /// less at night. Scale the strengths of a scene's lights by them, so that it keeps its look
+    /// at that height and reddens towards evening.
     #[must_use]
     pub fn light(&self) -> Light {
-        let reference = Self {
-            sun: Vec3::new(0.5, 0.866_025_4, 0.0),
-            ..*self
-        };
+        let air = Air::new(self);
         let brightness = |c: Vec3| c.dot(LUMINANCE).max(1e-9);
+        // The same for any time of day: kept with the air.
+        let [sun, sky] = *air.reference.get_or_init(|| {
+            let reference = Self {
+                sun: Vec3::new(0.5, 0.866_025_4, 0.0),
+                moon: -Vec3::Y,
+                ..*self
+            };
+            let sun = air.table.at(0.0, reference.sun.y) * SUN;
+            [brightness(sun), brightness(reference.sky_light_in(&air))]
+        });
         Light {
-            sun: self.sun_light() / brightness(reference.sun_light()),
-            sky: self.sky_light() / brightness(reference.sky_light()),
+            sun: self.lamp_light() / sun,
+            sky: self.sky_light_in(&air) / sky,
         }
     }
 
@@ -108,11 +270,17 @@ impl Daylight {
     /// steeply it falls.
     #[must_use]
     pub fn sky_light(&self) -> Vec3 {
-        let (width, height) = (16, 16);
-        let view = self.sky_view(width, height);
+        self.sky_light_in(&Air::new(self))
+    }
+
+    /// [`Self::sky_light`] in `air`.
+    fn sky_light_in(&self, air: &Air) -> Vec3 {
+        let (width, height) = (16, 8);
+        let view = self.view(air, width, height, height);
         let mut sum = Vec3::ZERO;
         let mut weights = 0.0;
-        for (row, texels) in (0..height).zip(view.chunks(math::index(width))) {
+        let rows = view.chunks(math::index(width));
+        for (row, texels) in (0..height).chain(0..height).zip(rows) {
             let v = (float(row) + 0.5) / float(height);
             let up = v * v * std::f32::consts::FRAC_PI_2;
             let (sin_up, cos_up) = math::sin_cos(up);
@@ -123,32 +291,30 @@ impl Daylight {
                 weights += weight;
             }
         }
-        sum / weights
+        // Both pictures cover the whole sky; their light adds up.
+        sum / weights * 2.0
     }
 
     /// The colour of the horizon, averaged all the way round: the colour of distant things.
     #[must_use]
     pub fn horizon(&self) -> Vec3 {
-        let row = self.sky_view(16, 8);
-        row[..16]
-            .iter()
+        // The lowest row of both pictures, which add up.
+        let width = 16;
+        let row = self.view(&Air::new(self), width, 8, 1);
+        row.iter()
             .map(|t| Vec3::new(t[0], t[1], t[2]))
             .sum::<Vec3>()
-            / 16.0
+            / float(width)
     }
 
-    /// How bright the sun or the moon is, and in what colour.
-    fn brightness(&self) -> Vec3 {
-        if self.night {
-            MOON_TINT * SUN * MOON
-        } else {
-            Vec3::splat(SUN)
-        }
+    /// How bright the moon is, and in what colour.
+    fn moon_brightness(&self) -> Vec3 {
+        MOON_TINT * SUN * MOON * self.moon_phase()
     }
 
-    /// Light that comes from no sun at all.
-    fn glow(&self) -> Vec3 {
-        if self.night { NIGHT_GLOW } else { Vec3::ZERO }
+    /// Whether the moon lights the ground more than the sun.
+    fn is_moonlit(&self) -> bool {
+        self.moon_light().dot(LUMINANCE) > self.sun_light().dot(LUMINANCE)
     }
 }
 
@@ -159,6 +325,24 @@ pub struct Light {
     pub sun: Vec3,
     /// The light of the sky, linear.
     pub sky: Vec3,
+}
+
+/// The rotation by `angle` radians around the unit `axis` (Rodrigues).
+fn rotation(axis: Vec3, angle: f32) -> Mat3 {
+    let (sin, cos) = math::sin_cos(angle);
+    let k = Mat3::from_cols(
+        Vec3::new(0.0, axis.z, -axis.y),
+        Vec3::new(-axis.z, 0.0, axis.x),
+        Vec3::new(axis.y, -axis.x, 0.0),
+    );
+    Mat3::IDENTITY + k * sin + k * k * (1.0 - cos)
+}
+
+/// `light` as eyes see it by the moon, which is `moon`: as bright, but in the moon's colour.
+/// Weak light leaves the eye almost blind to colour, so a rising moon does not redden the sky
+/// as the rising sun does. Mirrored in `sky_view.wgsl`.
+fn night_vision(light: Vec3, moon: Vec3) -> Vec3 {
+    moon * light.dot(LUMINANCE) / moon.dot(LUMINANCE).max(1e-12)
 }
 
 /// How bright red, green and blue look (Rec. 709).
@@ -186,20 +370,37 @@ struct Air {
     haze: f32,
     /// Light let through on the way to the sun, by height and angle.
     table: Transmittance,
+    /// The brightness of the sun and of the sky with the sun 60° up, for [`Daylight::light`].
+    reference: OnceCell<[f32; 2]>,
+}
+
+thread_local! {
+    /// The air last made: its table takes a while, and the haze seldom changes.
+    static LAST_AIR: RefCell<Option<Rc<Air>>> = const { RefCell::new(None) };
 }
 
 impl Air {
     /// The air of `daylight`.
-    fn new(daylight: &Daylight) -> Self {
-        let haze = HAZE * daylight.haze.clamp(0.2, 4.0);
-        Self {
-            haze,
-            table: Transmittance::new(haze),
-        }
+    fn new(daylight: &Daylight) -> Rc<Self> {
+        let haze = daylight.haze_scatter();
+        LAST_AIR.with_borrow_mut(|kept| {
+            let air = kept
+                .take()
+                .filter(|air| air.haze.to_bits() == haze.to_bits());
+            let air = air.unwrap_or_else(|| {
+                Rc::new(Self {
+                    haze,
+                    table: Transmittance::new(haze),
+                    reference: OnceCell::new(),
+                })
+            });
+            *kept = Some(Rc::clone(&air));
+            air
+        })
     }
 
     /// The light scattered towards the eye along `look`, from the sun towards `sun`, for a
-    /// sun of brightness 1.
+    /// sun of brightness 1. Mirrored in `sky_view.wgsl`.
     fn scattered(&self, look: Vec3, sun: Vec3) -> Vec3 {
         let from = Vec3::new(0.0, GROUND + 1.0, 0.0);
         let length = to_sphere(from, look, TOP).unwrap_or(0.0);
@@ -348,8 +549,9 @@ mod tests {
 
     const NOON: Daylight = Daylight {
         sun: Vec3::Y,
+        moon: Vec3::NEG_Y,
+        stars: Mat3::IDENTITY,
         haze: 1.0,
-        night: false,
     };
 
     /// The colour at `look` with the sun at `sun`.
@@ -387,17 +589,56 @@ mod tests {
     }
 
     #[test]
-    fn the_night_is_dark() {
-        let night = Daylight {
-            night: true,
-            ..NOON
-        };
+    fn the_night_is_dark_and_lit_by_the_moon() {
+        let night = Daylight::at(0.0, 0.5, 1.0);
+        assert!(night.sun.y < -0.5 && night.moon.y > 0.5, "{night:?}");
         assert!(night.horizon().max_element() < NOON.horizon().max_element() * 0.1);
-        let below = Daylight {
-            sun: Vec3::new(1.0, -0.3, 0.0).normalize(),
+        assert_eq!(night.sun_light(), Vec3::ZERO);
+        assert!(night.moon_phase() > 0.99);
+        assert!((night.lamp() - night.moon).length() < 1e-6);
+        assert!(
+            night.light().sun.dot(LUMINANCE) < 0.05,
+            "{:?}",
+            night.light()
+        );
+        assert!(
+            night.light().sun.dot(LUMINANCE) > 0.0,
+            "{:?}",
+            night.light()
+        );
+        // Without the moon, only the glow of the night is left.
+        let dark = Daylight::at(0.0, 0.0, 1.0);
+        assert!(dark.moon_phase() < 0.01);
+        assert!(dark.horizon().max_element() < night.horizon().max_element());
+    }
+
+    #[test]
+    fn the_sun_rises_in_the_east_and_stands_south_at_noon() {
+        let sun = |hour| Daylight::at(hour, 0.5, 1.0).sun;
+        assert!(sun(6.0).y.abs() < 1e-5 && sun(6.0).x > 0.99, "{}", sun(6.0));
+        assert!(
+            sun(18.0).y.abs() < 1e-5 && sun(18.0).x < -0.99,
+            "{}",
+            sun(18.0)
+        );
+        assert!((sun(12.0) - NOON_SKY).length() < 1e-5, "{}", sun(12.0));
+        // The stars turn with the sun.
+        let at = Daylight::at(15.0, 0.5, 1.0);
+        assert!((at.stars * NOON_SKY - at.sun).length() < 1e-5);
+        // A turned sky keeps the sun's height.
+        let turned = at.turned(1.0);
+        assert!((turned.sun.y - at.sun.y).abs() < 1e-6);
+        assert!((turned.stars * NOON_SKY - turned.sun).length() < 1e-5);
+    }
+
+    #[test]
+    fn the_lamp_stays_above_the_horizon() {
+        let low = Daylight {
+            sun: Vec3::new(1.0, 0.001, 0.0).normalize(),
             ..NOON
         };
-        assert_eq!(below.sun_light(), Vec3::ZERO);
+        assert!((low.lamp().y - LOWEST).abs() < 1e-6, "{}", low.lamp());
+        assert!((low.lamp().length() - 1.0).abs() < 1e-6);
     }
 
     #[test]

@@ -3,11 +3,12 @@
 mod land;
 mod props;
 
+use fauna::math;
 use fauna::render::LawnId;
 use fauna::render::scatter;
 use fauna::species::{self, Habit};
 use fauna::{
-    Atmosphere, Biome, Daylight, Field, Finish, Grade, Groundwork, Host, Landscape, Look,
+    Atmosphere, Biome, Clouds, Daylight, Field, Finish, Grade, Groundwork, Host, Landscape, Look,
     Occlusion, Placement, Plants, Seed, Species, SpeciesId, Surface,
 };
 use game_toolkit::prelude::{
@@ -26,21 +27,32 @@ const MIST: [f32; 3] = [0.66, 0.74, 0.70];
 /// The same at night.
 const NIGHT_MIST: [f32; 3] = [0.06, 0.08, 0.14];
 
+/// How fast the wind carries the clouds, in metres per second, in a fresh breeze.
+const CLOUD_SPEED: f32 = 15.0;
+
 /// The weather of the stage.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Sky {
-    /// Direction towards the sun, or the moon at night; unit length.
-    pub sun: Vec3,
-    /// How thick the haze is: 1 as usual, 0 for none.
-    pub haze: f32,
-    /// Moonlight in the place of the sun.
-    pub night: bool,
+    /// Where the sun, the moon and the stars are, and how hazy it is: 1 as usual, 0 for none.
+    pub daylight: Daylight,
+    /// How much of the sky the clouds cover, from 0 to 1.
+    pub clouds: f32,
+    /// How much faster than the clock the clouds live: faster when time passes quickly.
+    pub haste: f32,
+    /// How strong the sun's light on the scene is: 1 as the sky gives it.
+    pub sunlight: f32,
 }
 
 impl Sky {
-    /// The colour of the sky and of everything far away.
-    const fn mist(self) -> [f32; 3] {
-        if self.night { NIGHT_MIST } else { MIST }
+    /// How much it is day, from 0 at night to 1.
+    fn day(self) -> f32 {
+        math::smoothstep(-0.1, 0.1, self.daylight.sun.y)
+    }
+
+    /// The colour of the sky and of everything far away, where the sky is not drawn.
+    fn mist(self) -> [f32; 3] {
+        let day = self.day();
+        std::array::from_fn(|i| math::lerp(NIGHT_MIST[i], MIST[i], day))
     }
 }
 
@@ -130,6 +142,10 @@ pub struct Stage {
     atmosphere: Atmosphere,
     /// Whether the last [`Self::light`] used [`Self::atmosphere`].
     has_sky: bool,
+    /// How far the wind has carried the clouds, in metres along x and z.
+    drift: Vec2,
+    /// How long the clouds have lived, in seconds.
+    cloud_age: f32,
     /// The look of a film, after the fog.
     grade: Grade,
     /// Shade where things meet, before the fog.
@@ -159,6 +175,8 @@ impl Stage {
             atmosphere,
             grade: Grade::new(gfx, Look::FILM),
             has_sky: false,
+            drift: Vec2::ZERO,
+            cloud_age: 0.0,
             plants: Plants::new(gfx, Finish::Natural),
             shown: None,
             floor: fauna::render::floor_material(gfx),
@@ -478,7 +496,15 @@ impl Stage {
     /// The light for this frame, for `sky`, `dt` seconds after the last.
     pub fn light(&mut self, gfx: &mut Graphics, sky: Sky, dt: f32) {
         self.mist = sky.mist();
-        let sun = sky.sun;
+        let wind = self.plants.settings.wind;
+        let blows = Vec2::from(wind.direction).normalize_or(Vec2::X);
+        self.drift += blows * CLOUD_SPEED * (0.3 + wind.strength) * dt * sky.haste;
+        self.cloud_age += dt * sky.haste;
+        let is_pixel = self
+            .shown
+            .as_ref()
+            .is_some_and(|s| s.finish == Finish::Pixel);
+        self.has_sky = self.plants.settings.sky && !is_pixel;
         gfx.tonemap = Tonemap {
             exposure: self.plants.exposure(dt),
             bloom_threshold: 1.5,
@@ -496,31 +522,22 @@ impl Stage {
             Some(_) => (0.0011, 0.0012, 14.0),
             None => (if is_vast { 0.002 } else { 0.004 }, 0.006, 3.0),
         };
-        let haze = sky.haze.clamp(0.0, 10.0);
+        let haze = sky.daylight.haze.clamp(0.0, 10.0);
         let (density, mist) = (density * haze, mist * haze);
-        // The moon is pale, blue and weak, and so is the sky at night.
-        let (ambient, dim, light, strength) = if sky.night {
-            (
-                Color::rgb(0.35, 0.45, 0.80),
-                0.22,
-                Color::rgb(0.60, 0.70, 1.0),
-                0.35,
-            )
-        } else {
-            (
-                Color::rgb(0.80, 0.90, 1.0),
-                1.0,
-                Color::rgb(1.0, 0.95, 0.84),
-                1.75,
-            )
+        // The sky colours the light of the day and the night itself; without it the moon is
+        // pale, blue and weak, and so is the sky at night.
+        let day = if self.has_sky { 1.0 } else { sky.day() };
+        let mix = |night: [f32; 3], day_color: [f32; 3]| {
+            let [r, g, b] = std::array::from_fn(|i| math::lerp(night[i], day_color[i], day));
+            Color::rgb(r, g, b)
         };
         gfx.lights = Lights {
-            ambient,
-            ambient_intensity: if is_vast { 0.6 } else { 0.42 } * dim,
+            ambient: mix([0.35, 0.45, 0.80], [0.80, 0.90, 1.0]),
+            ambient_intensity: if is_vast { 0.6 } else { 0.42 } * math::lerp(0.22, 1.0, day),
             directional: Some(DirectionalLight {
-                direction: sun.to_array(),
-                color: light,
-                intensity: strength,
+                direction: sky.daylight.lamp().to_array(),
+                color: mix([0.60, 0.70, 1.0], [1.0, 0.95, 0.84]),
+                intensity: math::lerp(0.35, 1.75, day) * sky.sunlight.max(0.0),
                 shadow: Some(shadow),
             }),
             points: Vec::new(),
@@ -545,7 +562,6 @@ impl Stage {
             .shown
             .as_ref()
             .is_some_and(|s| s.finish == Finish::Pixel);
-        self.has_sky = self.plants.settings.sky && !is_pixel;
         self.atmosphere.set_enabled(gfx, self.has_sky);
         // Pixel art keeps the colours of its palette.
         self.grade
@@ -554,15 +570,16 @@ impl Stage {
             .set_enabled(gfx, self.plants.settings.occlusion && !is_pixel);
         if let (true, Some(fog)) = (self.has_sky, gfx.lights.fog) {
             let daylight = Daylight {
-                sun: sky.sun,
                 haze,
-                night: sky.night,
+                ..sky.daylight
             };
-            self.atmosphere.update(gfx, daylight, fog);
-            // The moon keeps its colours: the sky model's night is a stand-in.
-            if !sky.night {
-                self.atmosphere.light_scene(&mut gfx.lights);
-            }
+            let clouds = Clouds {
+                cover: sky.clouds,
+                drift: self.drift,
+                age: self.cloud_age,
+            };
+            self.atmosphere.update(gfx, daylight, clouds, fog);
+            self.atmosphere.light_scene(&mut gfx.lights);
         }
     }
 

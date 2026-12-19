@@ -9,6 +9,7 @@ use egui::{
 use game_toolkit::prelude::egui;
 
 use crate::theme;
+use fauna::math;
 
 /// Corners of labels and buttons.
 const ROUND: CornerRadius = CornerRadius::same(2);
@@ -153,6 +154,8 @@ pub enum Unit {
     Number,
     /// A whole number.
     Count,
+    /// A time of day, in hours.
+    Time,
 }
 
 impl Unit {
@@ -166,6 +169,10 @@ impl Unit {
             Self::Share => format!("{:.0} %", value * 100.0),
             Self::Number => format!("{value:.2}"),
             Self::Count => format!("{value:.0}"),
+            Self::Time => {
+                let minutes = math::round(value * 60.0, 24 * 60 - 1);
+                format!("{:02}:{:02}", minutes / 60, minutes % 60)
+            }
         }
     }
 }
@@ -269,10 +276,10 @@ fn leaf(ui: &Ui, at: Pos2, color: Color32) {
 
 /// A slider for a whole number.
 pub fn count(ui: &mut Ui, name: &str, value: &mut u32, [low, high]: [u32; 2]) -> bool {
-    let mut number = fauna::math::float(*value);
-    let range = [low, high].map(fauna::math::float);
+    let mut number = math::float(*value);
+    let range = [low, high].map(math::float);
     let changed = slider(ui, name, &mut number, range, Unit::Count);
-    *value = fauna::math::round(number, high).max(low);
+    *value = math::round(number, high).max(low);
 
     changed
 }
@@ -318,7 +325,7 @@ pub fn color(ui: &mut Ui, name: &str, color: &mut [f32; 3]) -> bool {
     ui.horizontal(|ui| {
         ui.label(name);
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let mut bytes = color.map(fauna::math::unorm8);
+            let mut bytes = color.map(math::unorm8);
             let changed = ui.color_edit_button_srgb(&mut bytes).changed();
             if changed {
                 *color = bytes.map(|b| f32::from(b) / 255.0);

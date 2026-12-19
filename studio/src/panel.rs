@@ -43,12 +43,20 @@ pub struct Controls {
     pub finish: Finish,
     /// Where the plants are.
     pub scene: Scene,
-    /// Direction of the sun, or the moon at night, in degrees around, and above the horizon.
-    pub sun: [f32; 2],
+    /// The time of day, in hours from midnight.
+    pub hour: f32,
+    /// Whether time passes.
+    pub passing: bool,
+    /// How far the whole sky is turned around, in degrees: where the sun rises.
+    pub turn: f32,
     /// How thick the haze is: 1 as usual.
     pub haze: f32,
-    /// Moonlight in the place of the sun.
-    pub night: bool,
+    /// How much of the sky the clouds cover, from 0 to 1.
+    pub clouds: f32,
+    /// How old the moon is, as a share of its cycle: 0 new, 0.5 full.
+    pub moon: f32,
+    /// How strong the sun's light on the scene is: 1 as the sky gives it.
+    pub sunlight: f32,
     /// How much the plants may cost.
     pub quality: Quality,
 }
@@ -478,7 +486,7 @@ fn quality(ui: &mut Ui, controls: &mut Controls, settings: &mut Settings) {
     });
 }
 
-/// Wind, sun, haze and night.
+/// Wind, the time of day, haze and clouds.
 fn weather(ui: &mut Ui, controls: &mut Controls, settings: &mut Settings) {
     heading(ui, "Weather");
     slider(
@@ -503,19 +511,34 @@ fn weather(ui: &mut Ui, controls: &mut Controls, settings: &mut Settings) {
     }
     slider(
         ui,
-        "Sun from",
-        &mut controls.sun[0],
+        "Time of day",
+        &mut controls.hour,
+        [0.0, 24.0],
+        Unit::Time,
+    );
+    toggle(ui, "Time passes", &mut controls.passing);
+    slider(
+        ui,
+        "Sky turned",
+        &mut controls.turn,
         [-180.0, 180.0],
         Unit::Angle,
     );
+    slider(ui, "Haze", &mut controls.haze, [0.0, 3.0], Unit::Share);
+    slider(ui, "Clouds", &mut controls.clouds, [0.0, 1.0], Unit::Share);
     slider(
         ui,
-        "Height of the sun",
-        &mut controls.sun[1],
-        [5.0, 88.0],
-        Unit::Angle,
+        "Moon (50 % full)",
+        &mut controls.moon,
+        [0.0, 1.0],
+        Unit::Share,
     );
-    slider(ui, "Haze", &mut controls.haze, [0.0, 3.0], Unit::Share);
-    toggle(ui, "Night", &mut controls.night);
+    slider(
+        ui,
+        "Sunlight",
+        &mut controls.sunlight,
+        [0.0, 1.5],
+        Unit::Share,
+    );
     toggle(ui, "Tint levels of detail", &mut settings.show_levels);
 }

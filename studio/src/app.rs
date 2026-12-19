@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use fauna::lod::{SWITCH, SWITCH_MESH};
 use fauna::math::float;
-use fauna::{Finish, Species, species::Habit};
+use fauna::{Daylight, Finish, Species, species::Habit};
 use game_toolkit::prelude::winit::event::WindowEvent;
 use game_toolkit::prelude::{
     Context, Frame, Game, Key, MouseButton, Result, ScaleFilter, ScaleMode, Ui,
@@ -19,6 +19,12 @@ use crate::panel::{Controls, Panels, Status, distance_for, next_seed};
 use crate::stage::{Request, Scene, Sky, Stage};
 use crate::theme;
 
+/// How fast time passes when it does: a day in four minutes.
+const HOURS_PER_SECOND: f32 = 0.1;
+/// How much faster clouds live while time passes: not as fast as the clock, or they would race.
+const HASTE: f32 = 20.0;
+/// Hours from one new moon to the next.
+const MOON_CYCLE: f32 = 29.53 * 24.0;
 /// Radians per pixel of mouse movement.
 const TURN_SPEED: f32 = 0.006;
 /// Change of distance per line scrolled.
@@ -73,9 +79,13 @@ impl Game for App {
             seed: args.seed,
             finish: args.finish,
             scene: args.scene,
-            sun: args.sun.unwrap_or([54.0, 44.0]),
+            hour: args.hour,
+            passing: false,
+            turn: args.turn,
             haze: args.haze,
-            night: args.night,
+            clouds: args.clouds,
+            moon: args.moon,
+            sunlight: args.sunlight,
             quality: args.quality,
         };
         let mut stage = Stage::new(&mut ctx.gfx);
@@ -151,12 +161,17 @@ impl Game for App {
             self.shown_for = 0.0;
         }
 
-        let [around, up] = self.controls.sun.map(f32::to_radians);
-        let sun = Vec3::new(around.sin() * up.cos(), up.sin(), around.cos() * up.cos());
+        if self.controls.passing {
+            let hours = dt * HOURS_PER_SECOND;
+            self.controls.hour = (self.controls.hour + hours).rem_euclid(24.0);
+            self.controls.moon = (self.controls.moon + hours / MOON_CYCLE).rem_euclid(1.0);
+        }
+        let daylight = Daylight::at(self.controls.hour, self.controls.moon, self.controls.haze);
         let sky = Sky {
-            sun,
-            haze: self.controls.haze,
-            night: self.controls.night,
+            daylight: daylight.turned(self.controls.turn.to_radians()),
+            clouds: self.controls.clouds,
+            haste: if self.controls.passing { HASTE } else { 1.0 },
+            sunlight: self.controls.sunlight,
         };
         self.stage.light(&mut ctx.gfx, sky, dt);
 

@@ -40,14 +40,20 @@ pub struct Args {
     pub measure: Option<f32>,
     /// How thick the haze is: 1 as usual.
     pub haze: f32,
-    /// Moonlight in the place of the sun.
-    pub night: bool,
+    /// How much of the sky the clouds cover, from 0 to 1.
+    pub clouds: f32,
+    /// How old the moon is, as a share of its cycle: 0 new, 0.5 full.
+    pub moon: f32,
+    /// How strong the sun's light on the scene is: 1 as the sky gives it.
+    pub sunlight: f32,
     /// Save a picture there, and quit.
     pub screenshot: Option<PathBuf>,
     /// How much the plants may cost.
     pub quality: Quality,
-    /// Direction of the sun in degrees around, and above the horizon.
-    pub sun: Option<[f32; 2]>,
+    /// The time of day, in hours from midnight.
+    pub hour: f32,
+    /// How far the whole sky is turned around, in degrees.
+    pub turn: f32,
 }
 
 impl Default for Args {
@@ -68,10 +74,13 @@ impl Default for Args {
             travel: 0.0,
             measure: None,
             haze: 1.0,
-            night: false,
+            clouds: 0.4,
+            moon: 0.45,
+            sunlight: 1.0,
             screenshot: None,
             quality: Quality::default(),
-            sun: None,
+            hour: 14.0,
+            turn: 98.0,
         }
     }
 }
@@ -105,10 +114,14 @@ impl Args {
                 "--travel" => parsed.travel = value()?.parse()?,
                 "--measure" => parsed.measure = Some(value()?.parse()?),
                 "--haze" => parsed.haze = value()?.parse()?,
-                "--night" => parsed.night = true,
+                "--night" => parsed.hour = 23.0,
+                "--time" => parsed.hour = value()?.parse()?,
+                "--turn" => parsed.turn = value()?.parse()?,
+                "--clouds" => parsed.clouds = value()?.parse()?,
+                "--moon" => parsed.moon = value()?.parse()?,
+                "--sunlight" => parsed.sunlight = value()?.parse()?,
                 "--screenshot" => parsed.screenshot = Some(value()?.into()),
                 "--quality" => parsed.quality = quality(&value()?)?,
-                "--sun" => parsed.sun = Some([value()?.parse()?, value()?.parse()?]),
                 _ => anyhow::bail!("unknown option {option}"),
             }
         }
