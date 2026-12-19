@@ -26,6 +26,14 @@ const SQUARES: f32 = 7.0;
 const FRAY: f32 = 9.0;
 /// Number of variants that are grown of each species.
 const VARIANTS: u32 = 4;
+/// The size of glades in a wood, in metres.
+const GLADE: f32 = 80.0;
+/// The child of a biome's key for its glades, after those of its stands.
+const GLADES: u32 = 1 << 20;
+/// The child of the land's key for the frayed borders of the grasses, after those of the biomes.
+const BORDER: u32 = 1 << 20;
+/// Plants at least this large, in metres, are trees, which leave glades.
+const TREE: f32 = 5.0;
 /// Rings around the camera where [`Groundwork::nearest_first`] looks for biomes.
 const RINGS: u32 = 12;
 /// Places on each of those rings.
@@ -130,6 +138,8 @@ enum Cover<S, L> {
         clumping: f32,
         /// See [`Stand::scale`].
         scale: [f32; 2],
+        /// Where the glades of the biome are, for trees, which leave them open.
+        glades: Option<Key>,
     },
     /// Grass of a biome.
     Lawn(L),
@@ -298,9 +308,10 @@ impl<S: Copy, L: Copy> Groundwork<S, L> {
         };
         let biome = &self.biomes[number];
         let key = Key::new(self.seed).child(math::count(number) + 1);
+        let glades = key.child(GLADES);
         if let Some(stand) = biome.stands.get(i) {
             let key = key.child(math::count(i));
-            let layer = Layer::stand(nursery, (stand, number), self.reach, key);
+            let layer = Layer::stand(nursery, (stand, number), self.reach, [key, glades]);
             self.land.layers.extend(layer);
         } else {
             let lawn = biome
@@ -309,9 +320,11 @@ impl<S: Copy, L: Copy> Groundwork<S, L> {
                 .and_then(|grass| nursery.add_lawn(grass, self.seed));
             if let Some((id, [size, far])) = lawn {
                 let cover = (Cover::Lawn(id), number);
+                // The same for all biomes, so that their grasses meet without gaps.
+                let border = Key::new(self.seed).child(BORDER);
                 self.land
                     .layers
-                    .push(Layer::new(cover, size, far.min(self.reach), key));
+                    .push(Layer::new(cover, size, far.min(self.reach), border));
             }
         }
 
@@ -353,12 +366,12 @@ impl<S: Copy, L: Copy> Layer<S, L> {
         }
     }
 
-    /// The layer for a stand, unless nothing would grow.
+    /// The layer for a stand, unless nothing would grow. `glades` is the key of the biome's glades.
     fn stand<N: Nursery<Stand = S, Lawn = L>>(
         nursery: &mut N,
         (stand, biome): (&Stand, usize),
         reach: f32,
-        key: Key,
+        [key, glades]: [Key; 2],
     ) -> Option<Self> {
         if !(stand.density > 0.0 && stand.density.is_finite()) {
             return None;
@@ -376,6 +389,7 @@ impl<S: Copy, L: Copy> Layer<S, L> {
             spacing: size / float(round(size / spacing, 4096).max(1)),
             clumping: stand.clumping.clamp(0.0, 1.0),
             scale: [low.min(high), low.max(high)],
+            glades: (largest >= TREE).then_some(glades),
         };
 
         Some(Self::new((cover, biome), size, reach, key))
@@ -458,12 +472,14 @@ impl<S: Copy, L: Copy> Layer<S, L> {
                 spacing,
                 clumping,
                 scale,
+                glades,
             } => {
                 let stand = Scatter {
                     low,
                     spacing,
                     clumping,
                     scale,
+                    glades,
                     biome: self.biome,
                     clumps: self.key,
                 };
@@ -475,7 +491,7 @@ impl<S: Copy, L: Copy> Layer<S, L> {
                 None
             }
             Cover::Lawn(id) => {
-                let grows = |x: f32, z: f32| grows(Vec2::new(x, z), self.biome, self.key, ground);
+                let grows = |x: f32, z: f32| covers(Vec2::new(x, z), self.biome, self.key, ground);
                 plants.sow(id, square, &|x, z| ground(x, z).height, &grows);
                 None
             }
@@ -495,6 +511,8 @@ struct Scatter {
     clumping: f32,
     /// See [`Stand::scale`].
     scale: [f32; 2],
+    /// Where the glades of the biome are, if they stay free of these plants.
+    glades: Option<Key>,
     /// The biome.
     biome: usize,
     /// Where the clumps are, the same for all squares.
@@ -527,7 +545,14 @@ impl Scatter {
         let wave = self
             .clumps
             .noise(Vec3::new(at.x, 0.5, at.y) / (self.spacing * 5.0 + 3.0));
-        let share = math::lerp(1.0, math::smoothstep(0.45, 0.7, wave), self.clumping);
+        let mut share = math::lerp(1.0, math::smoothstep(0.45, 0.7, wave), self.clumping);
+        // Trees leave glades, tens of metres wide, between groves.
+        if let Some(glades) = self.glades {
+            let grove =
+                glades.noise2(at / GLADE) * 0.7 + glades.child(1).noise2(at / (GLADE * 0.3)) * 0.3;
+            // A few stand alone in them.
+            share *= math::lerp(0.08, 1.0, math::smoothstep(0.3, 0.55, grove));
+        }
         if key.unit(Purpose::Chance) >= share || !grows(at, self.biome, key, ground) {
             return None;
         }
@@ -549,6 +574,19 @@ fn grows(at: Vec2, biome: usize, key: Key, ground: &dyn Fn(f32, f32) -> Spot) ->
     }
     let key = key.child(at.x.to_bits()).child(at.y.to_bits());
     let moved = at + Vec2::new(key.signed(Purpose::Angle), key.signed(Purpose::Azimuth)) * FRAY;
+
+    ground(moved.x, moved.y).biome == Some(biome)
+}
+
+/// Whether the ground at a place belongs to a biome, with a border that `key` frays smoothly, for
+/// grass: a key that all biomes share gives each place to exactly one of them.
+fn covers(at: Vec2, biome: usize, key: Key, ground: &dyn Fn(f32, f32) -> Spot) -> bool {
+    // Water and roads have sharp edges.
+    if ground(at.x, at.y).biome.is_none() {
+        return false;
+    }
+    let wave = |key: Key| (key.noise2(at / FRAY) - 0.5) * 2.0 * FRAY;
+    let moved = at + Vec2::new(wave(key), wave(key.child(1)));
 
     ground(moved.x, moved.y).biome == Some(biome)
 }
@@ -607,6 +645,20 @@ mod tests {
     }
 
     #[test]
+    fn grasses_share_their_border() {
+        let key = Key::new(Seed(3));
+        let mut frayed = 0;
+        for i in 0..2000 {
+            // Far enough from the water that frays into nothing.
+            let at = Vec2::new(float(i % 40) - 20.0, float(i / 40) * 0.6);
+            let owners = (0..2).filter(|&b| covers(at, b, key, &halves)).count();
+            assert_eq!(owners, 1, "{at}");
+            frayed += usize::from(covers(at, usize::from(at.x <= 0.0), key, &halves));
+        }
+        assert!(frayed > 20, "{frayed}");
+    }
+
+    #[test]
     fn plants_stay_in_their_biome_on_the_ground() {
         let key = Key::new(Seed(1));
         let stand = Scatter {
@@ -614,6 +666,7 @@ mod tests {
             spacing: 2.0,
             clumping: 0.5,
             scale: [0.5, 1.5],
+            glades: None,
             biome: 1,
             clumps: key,
         };
@@ -643,6 +696,7 @@ mod tests {
                 spacing: 1.7,
                 clumping: 0.4,
                 scale: [0.8, 1.2],
+                glades: Some(key),
                 biome: i % 2,
                 clumps: key,
             };
