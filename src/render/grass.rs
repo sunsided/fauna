@@ -60,6 +60,9 @@ struct Tile {
     key: u32,
     /// The height of the ground at its corners.
     corners: [f32; 4],
+    /// Where the grass grows at its corners, one bit each, in the order of `corners`: the
+    /// blades follow the border between them, not the edges of the tile.
+    cover: u32,
 }
 
 impl Tile {
@@ -79,7 +82,12 @@ impl Tile {
     const LAYOUT: wgpu::VertexBufferLayout<'static> = wgpu::VertexBufferLayout {
         array_stride: size_of::<Self>() as u64,
         step_mode: wgpu::VertexStepMode::Instance,
-        attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Uint32, 2 => Float32x4],
+        attributes: &wgpu::vertex_attr_array![
+            0 => Float32x3,
+            1 => Uint32,
+            2 => Float32x4,
+            3 => Uint32
+        ],
     };
 }
 
@@ -454,7 +462,8 @@ impl Lawn {
     }
 }
 
-/// The tiles of `field`, with edges of `size` metres, where the grass `grows` in their middle.
+/// The tiles of `field`, with edges of `size` metres, where the grass `grows` at a corner. Each
+/// marks the corners where it grows; neighbours share theirs.
 fn tiles(field: &Field<'_>, size: f32, key: Key, grows: &dyn Fn(f32, f32) -> bool) -> Vec<Tile> {
     let tiles =
         [0, 1].map(|i| math::round((field.high[i] - field.low[i]) / size + 0.49, MAX_TILES));
@@ -469,15 +478,23 @@ fn tiles(field: &Field<'_>, size: f32, key: Key, grows: &dyn Fn(f32, f32) -> boo
         .map(|(x, z)| height(x, z))
         .collect();
     let at = |x: u32, z: u32| heights[index(z * (tiles[0] + 1) + x)].filter(|h| h.is_finite());
+    let lawn: Vec<bool> = (0..=tiles[1])
+        .flat_map(|z| (0..=tiles[0]).map(move |x| (x, z)))
+        .map(|(x, z)| {
+            grows(
+                field.low[0] + float(x) * size,
+                field.low[1] + float(z) * size,
+            )
+        })
+        .collect();
+    let cover = |x: u32, z: u32| {
+        let grows = |x: u32, z: u32| u32::from(lawn[index(z * (tiles[0] + 1) + x)]);
+        grows(x, z) | grows(x + 1, z) << 1 | grows(x, z + 1) << 2 | grows(x + 1, z + 1) << 3
+    };
 
     (0..tiles[1])
         .flat_map(|z| (0..tiles[0]).map(move |x| (x, z)))
-        .filter(|&(x, z)| {
-            grows(
-                field.low[0] + (float(x) + 0.5) * size,
-                field.low[1] + (float(z) + 0.5) * size,
-            )
-        })
+        .filter(|&(x, z)| cover(x, z) != 0)
         .filter_map(|(x, z)| {
             Some(Tile {
                 place: [
@@ -487,6 +504,7 @@ fn tiles(field: &Field<'_>, size: f32, key: Key, grows: &dyn Fn(f32, f32) -> boo
                 ],
                 key: key.child(x).child(z).child(Purpose::Place as u32).bits(),
                 corners: [at(x, z)?, at(x + 1, z)?, at(x, z + 1)?, at(x + 1, z + 1)?],
+                cover: cover(x, z),
             })
         })
         .collect()
@@ -508,6 +526,7 @@ mod tests {
         };
         let tiles = tiles(&field, 2.0, Key::new(Seed(1)), &|_, _| true);
         assert_eq!(tiles.len(), 3 * 4);
+        assert!(tiles.iter().all(|t| t.cover == 0b1111));
         for a in &tiles {
             for b in tiles.iter().filter(|b| {
                 Vec2::new(a.place[0] + 2.0 - b.place[0], a.place[1] - b.place[1]).length() < 1e-4
@@ -515,6 +534,20 @@ mod tests {
                 assert_eq!([a.corners[1], a.corners[3]], [b.corners[0], b.corners[2]]);
             }
         }
+    }
+
+    #[test]
+    fn tiles_on_a_border_mark_where_grass_grows() {
+        let height = |_: f32, _: f32| Some(0.0);
+        let field = Field {
+            low: [0.0, 0.0],
+            high: [6.0, 2.0],
+            height: &height,
+        };
+        // Grass up to x = 3: the middle tile is half grown, the last has none.
+        let tiles = tiles(&field, 2.0, Key::new(Seed(1)), &|x, _| x < 3.0);
+        let covers: Vec<_> = tiles.iter().map(|t| t.cover).collect();
+        assert_eq!(covers, [0b1111, 0b0101]);
     }
 
     #[test]

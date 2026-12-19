@@ -24,7 +24,16 @@ struct TileIn {
     @location(1) key: u32,
     // Height of the ground at the corners (0, 0), (1, 0), (0, 1) and (1, 1).
     @location(2) corners: vec4<f32>,
+    // Whether grass grows at those corners, one bit each.
+    @location(3) cover: u32,
 };
+
+// How much grass grows at `uv` in a tile with `cover`, from its corners: 1 inside the lawn, 0
+// outside it, in between along its border.
+fn covered(cover: u32, uv: vec2<f32>) -> f32 {
+    let c = vec4<f32>(vec4<u32>(cover, cover >> 1u, cover >> 2u, cover >> 3u) & vec4<u32>(1u));
+    return mix(mix(c.x, c.y, uv.x), mix(c.z, c.w, uv.x), uv.y);
+}
 
 struct BladeOut {
     @builtin(position) clip: vec4<f32>,
@@ -67,7 +76,9 @@ fn vs_grass(tile: TileIn, @builtin(vertex_index) index: u32) -> BladeOut {
     let distance = length(scene.eye_time.xyz - foot);
     let share = kept(distance);
     let rank = (f32(blade) + 0.5) / params.more.y;
-    let grown = clamp((share - rank) / max(share * 0.25, 1e-4), 0.0, 1.0);
+    // Along the border of the lawn, blades stand where it covers more than a ragged half.
+    let border = covered(tile.cover, uv) > 0.35 + 0.3 * unit(mix_key(key, 9u));
+    let grown = clamp((share - rank) / max(share * 0.25, 1e-4), 0.0, 1.0) * f32(border);
 
     let tuft_height = mix(1.0, 0.55 + 0.9 * unit(mix_key(tuft, 4u)), params.leaf.w);
     let spread = params.shape.y * (unit(mix_key(key, 3u)) * 2.0 - 1.0);
