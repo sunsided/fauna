@@ -59,6 +59,15 @@ impl CloudPass {
         &self.layout
     }
 
+    /// The picture and its sampler, for the fog.
+    pub(super) fn picture(&self) -> (wgpu::TextureView, wgpu::Sampler) {
+        let view = self
+            .target
+            .0
+            .create_view(&wgpu::TextureViewDescriptor::default());
+        (view, self.sampler.clone())
+    }
+
     /// Group 1 of the sky: the picture and its sampler.
     pub(super) fn bind_group(&self) -> &wgpu::BindGroup {
         &self.target.1

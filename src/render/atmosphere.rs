@@ -5,7 +5,7 @@
 //! the scene effects get no depth (WebGL2, or without HDR), the fog of the shaders takes its
 //! place, in the colour of the horizon.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use bytemuck::{Pod, Zeroable};
@@ -175,6 +175,8 @@ pub struct Atmosphere {
     view: SkyView,
     /// The clouds, at half the resolution.
     clouds: CloudPass,
+    /// Their picture and its sampler, shared with the fog.
+    picture: Rc<RefCell<(wgpu::TextureView, wgpu::Sampler)>>,
     /// The [`Uniform`].
     uniform: wgpu::Buffer,
     /// The uniform and the sky view, for the sky and the fog.
@@ -221,6 +223,7 @@ impl Atmosphere {
             gfx.depth_stencil(),
         );
         let has_depth = Rc::new(Cell::new(None));
+        let picture = Rc::new(RefCell::new(clouds.picture()));
         let effect = FogEffect {
             module,
             layout,
@@ -229,12 +232,14 @@ impl Atmosphere {
             pipeline: None,
             has_depth: Rc::clone(&has_depth),
             stand_in: None,
+            clouds: Rc::clone(&picture),
         };
         let fog = gfx.add_post_effect(PostStage::Scene, effect);
 
         Self {
             view,
             clouds,
+            picture,
             uniform,
             bind_group,
             sky,
@@ -269,6 +274,7 @@ impl Atmosphere {
             .write_buffer(&self.uniform, 0, bytemuck::bytes_of(&uniform));
         if clouds.cover > 0.0 {
             self.clouds.march(gfx, &self.bind_group);
+            *self.picture.borrow_mut() = self.clouds.picture();
         }
         let horizon = self.horizon();
         let [r, g, b] = horizon.to_array().map(srgb);
@@ -407,6 +413,8 @@ struct FogEffect {
     has_depth: Rc<Cell<Option<bool>>>,
     /// A depth of one texel, bound where the stage has none.
     stand_in: Option<wgpu::TextureView>,
+    /// The picture of the clouds and its sampler: pixels on the edge of the sky fade into them.
+    clouds: Rc<RefCell<(wgpu::TextureView, wgpu::Sampler)>>,
 }
 
 impl PostEffect for FogEffect {
@@ -429,6 +437,7 @@ impl PostEffect for FogEffect {
                 None,
             )
         });
+        let (clouds, sampler) = &*self.clouds.borrow();
         let scene = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("fauna.fog"),
             layout: &self.scene_layout,
@@ -440,6 +449,14 @@ impl PostEffect for FogEffect {
                 wgpu::BindGroupEntry {
                     binding: 1,
                     resource: wgpu::BindingResource::TextureView(depth),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::TextureView(clouds),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: wgpu::BindingResource::Sampler(sampler),
                 },
             ],
         });
@@ -668,9 +685,25 @@ fn scene_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
         },
         count: None,
     };
+    let clouds = wgpu::BindGroupLayoutEntry {
+        binding: 2,
+        visibility: wgpu::ShaderStages::FRAGMENT,
+        ty: wgpu::BindingType::Texture {
+            sample_type: wgpu::TextureSampleType::Float { filterable: true },
+            view_dimension: wgpu::TextureViewDimension::D2,
+            multisampled: false,
+        },
+        count: None,
+    };
+    let sampler = wgpu::BindGroupLayoutEntry {
+        binding: 3,
+        visibility: wgpu::ShaderStages::FRAGMENT,
+        ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+        count: None,
+    };
     device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("fauna.fog"),
-        entries: &[texture(0), texture(1)],
+        entries: &[texture(0), texture(1), clouds, sampler],
     })
 }
 

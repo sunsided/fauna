@@ -288,10 +288,10 @@ fn clouds(look: vec3<f32>, start: f32) -> Cloud {
     let eye = air.eye.xyz / 1000.0;
     // The layer curves with the planet, so that rays towards the horizon meet it too.
     let near = to_layer(eye.y, look.y, CLOUD_LOW);
-    const STEPS: i32 = 40;
+    const STEPS: i32 = 64;
     // Steps no longer than the clouds are small, so that none show in slices; low rays end before
     // they leave the layer, where the haze hides the clouds anyway.
-    let step = min((to_layer(eye.y, look.y, CLOUD_HIGH) - near) / f32(STEPS), 0.45);
+    let step = min((to_layer(eye.y, look.y, CLOUD_HIGH) - near) / f32(STEPS), 0.3);
     let far = near + step * f32(STEPS);
     let lamp = air.cloud_lamp.xyz;
     let towards = max(dot(look, lamp), 0.0);
@@ -342,6 +342,15 @@ fn clouds(look: vec3<f32>, start: f32) -> Cloud {
     return Cloud(light, through, cloud_shown(look));
 }
 
+// The clouds at `ndc` along `look`, from their picture.
+fn cloud_at(ndc: vec2<f32>, look: vec3<f32>) -> Cloud {
+    if air.clouds.x <= 0.0 || look.y <= -0.02 {
+        return Cloud(vec3<f32>(0.0), 1.0, 0.0);
+    }
+    let at = textureSampleLevel(cloud_picture, cloud_sampler, ndc * vec2<f32>(0.5, -0.5) + 0.5, 0.0);
+    return Cloud(at.rgb, at.a, cloud_shown(look));
+}
+
 // How much of the clouds along `look` shows through the haze in front of them.
 fn cloud_shown(look: vec3<f32>) -> f32 {
     return exp(-to_layer(air.eye.y / 1000.0, look.y, CLOUD_LOW) * 0.02);
@@ -351,12 +360,14 @@ fn cloud_shown(look: vec3<f32>) -> f32 {
 // through them (`CloudPass` in `src/render/atmosphere/cloud_pass.rs`).
 @fragment
 fn fs_clouds(in: FullOut) -> @location(0) vec4<f32> {
-    // White noise: a pattern in the starts of the steps would show through the clouds.
-    let cloud = clouds(look_at(in.ndc), hash3(vec3<f32>(floor(in.clip.xy), 7.0)).x);
+    // Starts that differ from each pixel to the next, so that the smoothing of the upscale averages
+    // the steps away.
+    let cloud = clouds(look_at(in.ndc), pixel_noise(in.clip.xy));
     return vec4<f32>(cloud.light, cloud.through);
 }
 
-// The picture of `fs_clouds`, for `fs_sky`; group 1 of the fog has bindings 0 and 1.
+// The picture of `fs_clouds`, for the sky and the fog, after the scene and its depth in group 1
+// of the fog.
 @group(1) @binding(2) var cloud_picture: texture_2d<f32>;
 @group(1) @binding(3) var cloud_sampler: sampler;
 
@@ -392,11 +403,7 @@ fn fs_sky(in: FullOut) -> @location(0) vec4<f32> {
     // The sun's disc, with a soft rim; none below the horizon.
     let rim = smoothstep(air.sun.w - 0.00002, air.sun.w + 0.00002, dot(look, air.sun.xyz));
     behind += air.disc.rgb * rim;
-    var cloud = Cloud(vec3<f32>(0.0), 1.0, 0.0);
-    if air.clouds.x > 0.0 && look.y > -0.02 {
-        let at = textureSampleLevel(cloud_picture, cloud_sampler, in.ndc * vec2<f32>(0.5, -0.5) + 0.5, 0.0);
-        cloud = Cloud(at.rgb, at.a, cloud_shown(look));
-    }
+    let cloud = cloud_at(in.ndc, look);
     // The haze has the colour of the sky; the sun, the moon and the stars stay behind the clouds
     // however far they are.
     let clouded = mix(haze(look) / exposure(), color * cloud.through + cloud.light, cloud.shown);
@@ -509,8 +516,14 @@ fn fs_fog(in: FullOut) -> @location(0) vec4<f32> {
         let light = air.disc.rgb / 14.0 * air.shafts.z * phase * air_between * exposure();
         color = vec4<f32>(color.rgb + light * shafts(at, in.ndc), color.a);
     }
-    // Far away, things fade into the sky behind them.
-    let fogged = mix(color.rgb, haze(look), amount);
+    // Far away, things fade into the sky behind them. On the edge of the sky, where some of a
+    // pixel is sky, that sky holds clouds.
+    var behind = haze(look);
+    if is_sky(d) {
+        let cloud = cloud_at(in.ndc, look);
+        behind = mix(behind, sky(look) * cloud.through + cloud.light * exposure(), cloud.shown);
+    }
+    let fogged = mix(color.rgb, behind, amount);
     // By the moon the eye sees little colour: what is left has the moon's blue. Under a grey sky
     // colours are dull.
     let luminance = dot(fogged, vec3<f32>(0.2126, 0.7152, 0.0722));
