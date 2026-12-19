@@ -1,6 +1,6 @@
 //! The [`Floor`]s as a game-toolkit material.
 
-use game_toolkit::prelude::{Graphics, MaterialDesc, MaterialId, MeshVertex};
+use game_toolkit::prelude::{Graphics, MaterialDesc, MaterialId, MeshVertex, wgpu};
 
 use super::grass::reach;
 use crate::floor::Floor;
@@ -16,7 +16,9 @@ const FLOOR_WGSL: &str = concat!(
 /// A material that paints the ground with the [`Floor`]s that [`floor_vertex`] gives each vertex.
 /// Draw the ground with it through `Painter::mesh_ex`.
 pub fn floor_material(gfx: &mut Graphics) -> MaterialId {
-    gfx.create_material(&MaterialDesc::new("fauna.floor", FLOOR_WGSL))
+    // The ground is seen from above only, and the hems of its pieces face outwards.
+    let look = MaterialDesc::new("fauna.floor", FLOOR_WGSL).with_cull_mode(Some(wgpu::Face::Back));
+    gfx.create_material(&look)
 }
 
 /// A vertex of the ground for [`floor_material`], with the shares of the floors there, as

@@ -514,6 +514,7 @@ impl Stage {
                 shadow: Some(shadow),
             }),
             points: Vec::new(),
+            sky: None,
             fog: Some(Fog {
                 color: Color::rgb(r, g, b),
                 density,

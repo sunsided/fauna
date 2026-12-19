@@ -284,6 +284,7 @@ fn light(gfx: &mut Graphics, eye: Vec3, ahead: Vec3) {
             shadow: Some(area(20.0)),
         }),
         points: Vec::new(),
+        sky: None,
         fog: Some(Fog {
             color: Color::rgb(r, g, b),
             density: 0.0011,

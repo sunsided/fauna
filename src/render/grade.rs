@@ -180,6 +180,11 @@ struct GradeEffect {
 }
 
 impl PostEffect for GradeEffect {
+    /// The grade changes colours only, so the toolkit need not copy the depth for it.
+    fn uses_depth(&self) -> bool {
+        false
+    }
+
     fn apply(&mut self, pass: &mut PostPass<'_>) {
         let uniform = Uniform::new(&self.look.get(), pass.globals.time);
         pass.queue
