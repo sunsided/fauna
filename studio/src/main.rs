@@ -41,7 +41,13 @@ fn main() -> Result<()> {
         hdr: true,
         canvas_id: Some("game".into()),
         web_css_size: true,
-        power_preference: wgpu::PowerPreference::HighPerformance,
+        // Browsers on laptops with two GPUs can fail to show what the discrete one drew: the
+        // canvas goes black and the device is lost. The browser's own GPU always can.
+        power_preference: if cfg!(target_arch = "wasm32") {
+            wgpu::PowerPreference::LowPower
+        } else {
+            wgpu::PowerPreference::HighPerformance
+        },
         ..AppConfig::default()
     })
 }

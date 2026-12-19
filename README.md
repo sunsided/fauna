@@ -79,8 +79,8 @@ wind (in the shaders; the weights are in each `Vertex`), fake far shadows, and c
 - Plants cast real shadows up to `Settings::shadow_reach`, 100 m by default. Beyond it, trees and bushes cast
   a soft spot on the ground instead: two triangles each, stretched away from the sun, without any shadow map.
   Spots ignore slopes and lie flat at the foot of the plant.
-- The browser has been checked on WebGL2 only. WebGPU has not drawn a picture yet: Chrome's WebGPU failed on the
-  test machine, even for an empty page.
+- In the browser the studio asks for the GPU that the browser itself uses. On a laptop with two GPUs, Chrome could
+  not show what the discrete one drew: the page went black and the device was lost.
 
 ## Sources
 
