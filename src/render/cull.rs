@@ -75,6 +75,11 @@ impl View {
         }
     }
 
+    /// Where the camera is.
+    pub const fn eye(&self) -> Vec3 {
+        self.eye
+    }
+
     /// The same view up to a distance.
     pub const fn up_to(&self, reach: f32) -> Self {
         Self {
@@ -424,8 +429,9 @@ impl Shown {
     }
 
     /// Move the plants of the current group to [`Self::instances`]. Gives the variant, the level
-    /// and the place of each bucket that has any.
-    pub fn take_buckets(&mut self) -> Vec<(usize, usize, Range<u32>)> {
+    /// and the place of each bucket that has any. With an `eye`, the plants of a bucket nearest
+    /// to it come first, as they hide the others.
+    pub fn take_buckets(&mut self, eye: Option<Vec3>) -> Vec<(usize, usize, Range<u32>)> {
         let mut taken = Vec::new();
         for (i, bucket) in self
             .buckets
@@ -433,6 +439,10 @@ impl Shown {
             .enumerate()
             .filter(|(_, b)| !b.is_empty())
         {
+            if let Some(eye) = eye {
+                let distance = |instance: &Instance| Vec3::from(instance.pos).distance_squared(eye);
+                bucket.sort_by(|a, b| distance(a).total_cmp(&distance(b)));
+            }
             let start = count(self.instances.len());
             self.instances.append(bucket);
             taken.push((i / SHOWN, i % SHOWN, start..count(self.instances.len())));

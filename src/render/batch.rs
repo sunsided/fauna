@@ -1,6 +1,7 @@
 //! The plants that one view shows, ready to draw: the camera's, or that of a light.
 
 use game_toolkit::prelude::wgpu;
+use glam::Vec3;
 
 use super::cull::{Blend, Shown, View};
 use super::look::Looks;
@@ -19,6 +20,8 @@ struct Draw {
     level: usize,
     /// The instances.
     instances: std::ops::Range<u32>,
+    /// The squared distance from the camera to the nearest of them; 0 in a shadow map.
+    near: f32,
 }
 
 /// What one view shows.
@@ -70,7 +73,11 @@ impl Batch {
                 self.shown
                     .choose(cells, kinds, (view, horizon), settings, blend);
             }
-            for (variant, level, instances) in self.shown.take_buckets() {
+            // A shadow map gains nothing from the order.
+            let eye = (blend == Blend::Dither).then(|| view.eye());
+            for (variant, level, instances) in self.shown.take_buckets(eye) {
+                let first = self.shown.instances()[instances.start as usize].pos;
+                let near = eye.map_or(0.0, |eye| Vec3::from(first).distance_squared(eye));
                 let triangles = group.variants[variant].triangles()[level];
                 let plants = instances.end - instances.start;
                 stats.plants[level] += plants;
@@ -80,10 +87,13 @@ impl Batch {
                     variant,
                     level,
                     instances,
+                    near,
                 });
             }
         }
-        self.draws.sort_by_key(|draw| draw.level);
+        // Among the meshes of a level, the nearest first, as they hide the others.
+        self.draws
+            .sort_by(|a, b| (a.level.cmp(&b.level)).then(a.near.total_cmp(&b.near)));
         self.instances.write(device, queue, self.shown.instances());
 
         stats
