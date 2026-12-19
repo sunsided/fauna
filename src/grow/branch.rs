@@ -16,6 +16,8 @@ use crate::species::{Branching, Crown, Leaf, Level};
 const MAX_LEVELS: usize = 5;
 /// Height of the trunk as a share of the plant's: the top branches reach above it.
 const TRUNK_SHARE: f32 = 0.87;
+/// The child of a trunk's key for its roots, after those of its branches.
+const ROOTS: u32 = MAX_CHILDREN + 1;
 
 impl Level {
     /// A trunk, to fill in the fields that do not count for one.
@@ -171,6 +173,9 @@ impl Grower<'_> {
         else {
             return;
         };
+        if stem.level == 0 {
+            self.grow_roots(stem, id, &points);
+        }
         if count(stem.level) >= self.growth.foliage.level {
             self.grow_leaves(stem, id, &points);
         } else if self.growth.crown == Crown::Cone {
@@ -189,6 +194,47 @@ impl Grower<'_> {
         for point in points {
             let near = (1.0 - point.along / height).max(0.0);
             point.radius *= 1.0 + size(self.growth.flare) * near * near;
+        }
+    }
+
+    /// Let roots run out from the foot of a tree's trunk `id` and into the ground, so that the tree
+    /// stands in the ground and not on it. Trees with several trunks, with a slight flare or with
+    /// leaves only at the top (a palm) have none that show.
+    fn grow_roots(&mut self, trunk: &Pending, id: u32, points: &[StemPoint]) {
+        let flare = size(self.growth.flare);
+        let has_limbs = self.growth.levels.get(1).is_some_and(|l| l.start < 0.9);
+        if self.growth.trunks != 1 || flare < 0.3 || !has_limbs {
+            return;
+        }
+        let radius = size(self.growth.radius) * (1.0 + flare);
+        let key = trunk.key.child(ROOTS);
+        // From the axis, so that no gap shows at the joint.
+        let (foot, _) = sample(
+            points,
+            (radius * 1.1 / trunk.course.length.max(1e-3)).min(1.0),
+        );
+        // Wider flares spread on more roots.
+        let roots = 4 + math::round(flare * 5.0, 3);
+        for i in 0..roots {
+            let key = key.child(i);
+            let azimuth = (float(i) + 0.6 * key.signed(Purpose::Azimuth)) * TAU / float(roots);
+            let (s, c) = math::sin_cos(azimuth);
+            let out = Vec3::new(c, 0.0, s);
+            let dip = radians(key.vary(Purpose::Angle, 22.0, 0.3));
+            let course = Course {
+                pos: foot.pos,
+                dir: out * math::cos(dip) - Vec3::Y * math::sin(dip),
+                length: key.vary(Purpose::Length, radius * 6.0, 0.3),
+                radius: key.vary(Purpose::Radius, radius * 0.42, 0.25),
+                tip: 0.15,
+                // They bend down, into the ground.
+                lift: -0.8,
+                gnarl: 14.0,
+                segments: 5,
+                sway: [0.0, 0.0],
+            };
+            self.skeleton
+                .add_stem(Some(id), 1, trunk.limb, &course.points(key));
         }
     }
 

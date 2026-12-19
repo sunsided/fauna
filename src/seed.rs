@@ -14,7 +14,7 @@ pub struct Seed(pub u32);
 
 /// The version of the algorithms that turn a seed into a plant. It goes up when an update changes
 /// what existing seeds give, so a game can tell that its stored plants will look different.
-pub const GENERATION_VERSION: u32 = 1;
+pub const GENERATION_VERSION: u32 = 2;
 
 /// The PCG output permutation (Jarzynski and Olano, JCGT 2020).
 const fn pcg(v: u32) -> u32 {

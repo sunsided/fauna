@@ -8,10 +8,10 @@ use glam::Vec3;
 /// The hashes of all presets for seed 42. If this fails on purpose, raise `GENERATION_VERSION` and
 /// copy the new numbers from the message.
 const GOLDEN: [(&str, u64); 24] = [
-    ("Oak", 0xac01_42c0_ee98_28ee),
-    ("Birch", 0x9ab6_4862_4fb9_4423),
-    ("Spruce", 0x6452_c8c5_3f02_69ad),
-    ("Willow", 0x9b2a_a40c_27d6_23db),
+    ("Oak", 0xb0a3_4c01_fb44_f47f),
+    ("Birch", 0x30a9_1cd4_1e0a_7a58),
+    ("Spruce", 0x6e3e_c5d4_45be_c771),
+    ("Willow", 0x5aa8_c515_0bbd_e5ab),
     ("Palm", 0x9300_f454_9662_d333),
     ("Boxwood", 0x2053_dfef_675e_a208),
     ("Hazel", 0x96dd_4570_8bfb_bd6d),
@@ -67,7 +67,7 @@ fn plant(species: &Species, seed: Seed) -> u64 {
 
 #[test]
 fn seeds_give_the_same_plants() {
-    assert_eq!(GENERATION_VERSION, 1);
+    assert_eq!(GENERATION_VERSION, 2);
     let found: Vec<_> = Species::presets()
         .into_iter()
         .filter(|s| !matches!(s.habit, Habit::Grass(_)))
