@@ -40,9 +40,9 @@ pub fn ivy() -> Species {
             moss: 0.0,
         },
         palette: Palette {
-            leaf: [0.26, 0.45, 0.17],
-            shade: [0.09, 0.22, 0.09],
-            accent: [0.50, 0.62, 0.26],
+            leaf: [0.26, 0.45, 0.26],
+            shade: [0.09, 0.22, 0.12],
+            accent: [0.50, 0.62, 0.36],
             accent_share: 0.2,
             ..Palette::default()
         },
@@ -83,9 +83,9 @@ pub fn monstera() -> Species {
         },
         bark: Bark::green([0.40, 0.51, 0.25], [0.25, 0.32, 0.16]),
         palette: Palette {
-            leaf: [0.21, 0.45, 0.17],
-            shade: [0.06, 0.24, 0.10],
-            accent: [0.46, 0.64, 0.26],
+            leaf: [0.21, 0.45, 0.26],
+            shade: [0.06, 0.24, 0.13],
+            accent: [0.46, 0.64, 0.38],
             accent_share: 0.1,
             ..Palette::default()
         },
@@ -135,8 +135,8 @@ pub fn liana() -> Species {
             moss: 0.3,
         },
         palette: Palette {
-            leaf: [0.34, 0.54, 0.19],
-            shade: [0.13, 0.29, 0.10],
+            leaf: [0.34, 0.54, 0.32],
+            shade: [0.13, 0.29, 0.16],
             ..Palette::default()
         },
         wind: Wind {

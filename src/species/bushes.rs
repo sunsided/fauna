@@ -70,9 +70,9 @@ pub fn boxwood() -> Species {
             moss: 0.1,
         },
         palette: Palette {
-            leaf: [0.32, 0.48, 0.17],
-            shade: [0.10, 0.22, 0.08],
-            accent: [0.52, 0.62, 0.24],
+            leaf: [0.32, 0.48, 0.28],
+            shade: [0.10, 0.22, 0.12],
+            accent: [0.52, 0.62, 0.36],
             accent_share: 0.18,
             ..Palette::default()
         },
@@ -147,8 +147,8 @@ pub fn hazel() -> Species {
             moss: 0.1,
         },
         palette: Palette {
-            leaf: [0.46, 0.60, 0.22],
-            shade: [0.20, 0.35, 0.12],
+            leaf: [0.46, 0.60, 0.35],
+            shade: [0.20, 0.35, 0.2],
             accent: [0.72, 0.66, 0.26],
             ..Palette::default()
         },
@@ -217,8 +217,8 @@ pub fn fern() -> Species {
         },
         bark: Bark::green([0.46, 0.44, 0.20], [0.28, 0.22, 0.11]),
         palette: Palette {
-            leaf: [0.42, 0.62, 0.20],
-            shade: [0.15, 0.32, 0.09],
+            leaf: [0.42, 0.62, 0.36],
+            shade: [0.15, 0.32, 0.18],
             accent: [0.60, 0.64, 0.24],
             ..Palette::default()
         },

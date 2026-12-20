@@ -83,8 +83,8 @@ pub fn oak() -> Species {
             moss: 0.35,
         },
         palette: Palette {
-            leaf: [0.40, 0.53, 0.17],
-            shade: [0.17, 0.30, 0.09],
+            leaf: [0.40, 0.53, 0.31],
+            shade: [0.17, 0.30, 0.17],
             accent: [0.66, 0.55, 0.18],
             ..Palette::default()
         },
@@ -172,8 +172,8 @@ pub fn birch() -> Species {
             moss: 0.05,
         },
         palette: Palette {
-            leaf: [0.50, 0.64, 0.22],
-            shade: [0.24, 0.40, 0.12],
+            leaf: [0.50, 0.64, 0.38],
+            shade: [0.24, 0.40, 0.23],
             accent: [0.86, 0.74, 0.22],
             accent_share: 0.1,
             ..Palette::default()
@@ -247,9 +247,9 @@ pub fn spruce() -> Species {
             moss: 0.2,
         },
         palette: Palette {
-            leaf: [0.24, 0.40, 0.22],
+            leaf: [0.24, 0.40, 0.23],
             shade: [0.07, 0.17, 0.11],
-            accent: [0.38, 0.52, 0.28],
+            accent: [0.38, 0.52, 0.3],
             accent_share: 0.12,
             ..Palette::default()
         },
@@ -337,8 +337,8 @@ pub fn willow() -> Species {
             moss: 0.3,
         },
         palette: Palette {
-            leaf: [0.55, 0.66, 0.30],
-            shade: [0.27, 0.40, 0.16],
+            leaf: [0.55, 0.66, 0.39],
+            shade: [0.27, 0.40, 0.23],
             accent: [0.74, 0.72, 0.32],
             ..Palette::default()
         },
@@ -413,8 +413,8 @@ pub fn palm() -> Species {
             moss: 0.0,
         },
         palette: Palette {
-            leaf: [0.40, 0.56, 0.20],
-            shade: [0.16, 0.33, 0.12],
+            leaf: [0.40, 0.56, 0.33],
+            shade: [0.16, 0.33, 0.18],
             accent: [0.70, 0.62, 0.30],
             accent_share: 0.08,
             ..Palette::default()

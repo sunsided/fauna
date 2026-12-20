@@ -42,8 +42,8 @@ pub fn sheet_moss() -> Species {
         skyward: 0.3,
     };
     let palette = Palette {
-        leaf: [0.50, 0.60, 0.18],
-        shade: [0.17, 0.25, 0.07],
+        leaf: [0.50, 0.60, 0.35],
+        shade: [0.17, 0.25, 0.13],
         accent: [0.62, 0.62, 0.24],
         ..Palette::default()
     };
@@ -63,9 +63,9 @@ pub fn cushion_moss() -> Species {
         skyward: 0.75,
     };
     let palette = Palette {
-        leaf: [0.44, 0.62, 0.28],
-        shade: [0.14, 0.28, 0.12],
-        accent: [0.56, 0.68, 0.36],
+        leaf: [0.44, 0.62, 0.36],
+        shade: [0.14, 0.28, 0.15],
+        accent: [0.56, 0.68, 0.4],
         ..Palette::default()
     };
 
@@ -100,8 +100,8 @@ pub fn lawn() -> Species {
         clumping: 0.1,
     };
     let palette = Palette {
-        leaf: [0.42, 0.62, 0.20],
-        shade: [0.12, 0.25, 0.07],
+        leaf: [0.42, 0.62, 0.36],
+        shade: [0.12, 0.25, 0.13],
         accent: [0.58, 0.66, 0.28],
         ..Palette::default()
     };
@@ -121,8 +121,8 @@ pub fn meadow() -> Species {
         clumping: 0.6,
     };
     let palette = Palette {
-        leaf: [0.50, 0.62, 0.24],
-        shade: [0.14, 0.24, 0.08],
+        leaf: [0.50, 0.62, 0.36],
+        shade: [0.14, 0.24, 0.13],
         accent: [0.78, 0.70, 0.40],
         accent_share: 0.22,
         ..Palette::default()
@@ -144,7 +144,7 @@ pub fn reed() -> Species {
     };
     let palette = Palette {
         leaf: [0.52, 0.60, 0.30],
-        shade: [0.20, 0.27, 0.12],
+        shade: [0.20, 0.27, 0.15],
         accent: [0.76, 0.66, 0.42],
         accent_share: 0.35,
         ..Palette::default()
