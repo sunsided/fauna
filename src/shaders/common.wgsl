@@ -7,6 +7,9 @@ struct Globals {
     // x: 1 to show the levels of detail in colours; y: the samples per pixel of the target; z: the
     // distance up to which impostors cast shadows into the shadow maps.
     debug: vec4<f32>,
+    // rgb: how much more of the sky's light falls on what faces the light of the scene sideways
+    // than on what faces up, and as much less on what faces away, as a share.
+    sky_sides: vec4<f32>,
 };
 
 @group(2) @binding(0) var<uniform> globals: Globals;
@@ -57,6 +60,10 @@ fn plant_shade(look: Look, world: vec3<f32>, open: f32) -> vec3<f32> {
     let view = normalize(scene.eye_time.xyz - world);
     let n = look.normal;
     var light = canopy_ambient(n, open) * look.sky;
+    // The sky glows around the sun: warm on the side facing it, blue on the other.
+    let flat = vec3<f32>(scene.dir_direction.x, 0.0, scene.dir_direction.z);
+    let towards = dot(n, flat) / max(length(flat), 1e-4);
+    light += canopy_sky(open) * globals.sky_sides.rgb * towards * look.sky;
     // Light that comes through a leaf takes on its colour.
     let through = min(look.color * 2.2, vec3<f32>(1.0)) * look.glow;
     var shine = vec3<f32>(0.0);

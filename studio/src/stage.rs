@@ -618,6 +618,7 @@ impl Stage {
             };
             self.atmosphere.update(gfx, daylight, clouds, fog);
             self.atmosphere.light_scene(&mut gfx.lights);
+            self.plants.set_sky_sides(self.atmosphere.sky_sides());
         }
     }
 

@@ -295,6 +295,35 @@ impl Daylight {
         sum / weights * 2.0
     }
 
+    /// How much more of the sky's light falls on what faces sideways towards [`Self::lamp`] than
+    /// on what faces up, per channel, and as much less on what faces away from it: the sky glows
+    /// around its light. Half the difference between the two sides, as a share of
+    /// [`Self::sky_light`].
+    #[must_use]
+    pub fn sky_sides(&self) -> Vec3 {
+        let (width, height) = (16, 8);
+        let view = self.view(&Air::new(self), width, height, height);
+        let lamp = usize::from(self.is_moonlit());
+        let [mut up, mut side] = [Vec3::ZERO; 2];
+        let rows = view.chunks(math::index(width));
+        for (layer, (row, texels)) in (0..height).chain(0..height).zip(rows).enumerate() {
+            let v = (float(row) + 0.5) / float(height);
+            let (sin_up, cos_up) = math::sin_cos(v * v * std::f32::consts::FRAC_PI_2);
+            // As in `sky_light_in`: rows are closer together near the horizon.
+            let weight = cos_up * v;
+            for (column, t) in (0..width).zip(texels) {
+                let light = Vec3::new(t[0], t[1], t[2]) * weight;
+                up += light * sin_up;
+                if layer / math::index(height) == lamp {
+                    let around = (float(column) + 0.5) / float(width) * std::f32::consts::PI;
+                    // Towards the lamp minus away from it, each lit only from its own side.
+                    side += light * cos_up * math::cos(around);
+                }
+            }
+        }
+        (side * 0.5 / up.max(Vec3::splat(1e-9))).max(Vec3::ZERO)
+    }
+
     /// The colour of the horizon, averaged all the way round: the colour of distant things.
     #[must_use]
     pub fn horizon(&self) -> Vec3 {
@@ -546,6 +575,15 @@ fn to_sphere(from: Vec3, dir: Vec3, radius: f32) -> Option<f32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_sky_glows_warmer_towards_a_low_sun() {
+        let evening = Daylight::at(17.5, 0.5, 1.0).sky_sides();
+        let noon = Daylight::at(12.0, 0.5, 1.0).sky_sides();
+        assert!(evening.x > evening.z, "{evening}");
+        assert!(evening.x > 0.1 && evening.x < 1.0, "{evening}");
+        assert!(noon.max_element() < 1.0, "{noon}");
+    }
 
     const NOON: Daylight = Daylight {
         sun: Vec3::Y,

@@ -303,6 +303,7 @@ impl Game for EcsLand {
         let Some((plants, _)) = &mut self.world.states.flora.0 else {
             return;
         };
+        plants.set_sky_sides(self.atmosphere.sky_sides());
         plants.prepare(gfx);
         frame.cast_shadows(gfx, |cast| plants.cast_shadows(cast));
         let [r, g, b] = MIST;

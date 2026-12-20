@@ -316,6 +316,8 @@ pub struct Plants {
     canopy: Canopy,
     /// See [`Self::exposure`].
     exposure: f32,
+    /// See [`Self::set_sky_sides`].
+    sky_sides: Vec3,
     /// What this frame draws.
     stats: Stats,
 }
@@ -349,6 +351,7 @@ impl Plants {
             pipelines: Pipelines::new(gfx, &layouts),
             canopy,
             exposure: 1.0,
+            sky_sides: Vec3::ZERO,
             baker,
             lawns,
             looks,
@@ -386,6 +389,13 @@ impl Plants {
         self.exposure += (target - self.exposure) * step;
 
         self.exposure
+    }
+
+    /// Light the side of plants that faces the sun or the moon with more of the sky's light, and
+    /// the other side with less, by these shares per channel: [`Atmosphere::sky_sides`]. None by
+    /// default.
+    pub const fn set_sky_sides(&mut self, sky_sides: Vec3) {
+        self.sky_sides = sky_sides;
     }
 
     /// The look of all plants.
@@ -688,8 +698,11 @@ impl Plants {
             return;
         }
 
-        self.looks
-            .update(pass.queue, &self.settings, pass.multisample().count);
+        self.looks.update(
+            pass.queue,
+            (&self.settings, self.sky_sides),
+            pass.multisample().count,
+        );
         let pipelines = self.pipelines.get(pass);
         let (camera, scene) = (
             pass.camera3d_bind_group().clone(),

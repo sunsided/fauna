@@ -125,6 +125,8 @@ struct Summary {
     /// Towards the sun or the moon, whichever is brighter on the ground, and its light there:
     /// what shines in shafts.
     shaft_lamp: (Vec3, Vec3),
+    /// See [`Daylight::sky_sides`].
+    sky_sides: Vec3,
     /// How much the eye brightens everything, adapted to the dark.
     exposure: f32,
     /// How blind to colour the eye is in this light, from 0 by day to 1 by the moon.
@@ -166,6 +168,7 @@ impl Summary {
             sky_light: daylight.sky_light(),
             cloud_lamp,
             shaft_lamp,
+            sky_sides: daylight.sky_sides(),
             exposure: math::powf(level, -ADAPTATION).min(NIGHT_EXPOSURE),
             colorless: 1.0 - math::smoothstep(0.016, 0.4, level),
             shadow: direct / (direct + ambient).max(1e-6),
@@ -405,6 +408,15 @@ impl Atmosphere {
             &mut lights.ambient_intensity,
             sky * summary.exposure,
         );
+    }
+
+    /// How much more of the sky's light falls on what faces the light of the scene than on what
+    /// faces up, and less on what faces away ([`Daylight::sky_sides`]): none under a grey sky. For
+    /// [`crate::render::Plants::set_sky_sides`].
+    #[must_use]
+    pub fn sky_sides(&self) -> Vec3 {
+        self.summary
+            .map_or(Vec3::ZERO, |s| s.sky_sides * (1.0 - self.overcast))
     }
 
     /// The colour of the horizon, linear, as the eye sees it: the colour of distant things.

@@ -2,6 +2,7 @@
 
 use bytemuck::{Pod, Zeroable};
 use game_toolkit::prelude::{Graphics, wgpu};
+use glam::Vec3;
 
 use super::Settings;
 use crate::math::count;
@@ -20,6 +21,8 @@ struct Globals {
     wind: [f32; 4],
     /// Switches.
     debug: [f32; 4],
+    /// How much more of the sky's light falls on what faces the light of the scene sideways.
+    sky_sides: [f32; 4],
 }
 
 /// A species. Mirrors `Params` in `shaders/plant.wgsl`.
@@ -217,7 +220,12 @@ impl Looks {
     }
 
     /// Send the settings of this frame to the GPU. `samples` is the number per pixel.
-    pub fn update(&self, queue: &wgpu::Queue, settings: &Settings, samples: u32) {
+    pub fn update(
+        &self,
+        queue: &wgpu::Queue,
+        (settings, sky_sides): (&Settings, Vec3),
+        samples: u32,
+    ) {
         let [x, z] = settings.wind.direction;
         let length = (x * x + z * z).sqrt().max(1e-6);
         let globals = Globals {
@@ -233,6 +241,7 @@ impl Looks {
                 settings.shadow_reach * super::IMPOSTOR_SHADOWS,
                 0.0,
             ],
+            sky_sides: sky_sides.extend(0.0).to_array(),
         };
         queue.write_buffer(&self.globals, 0, bytemuck::bytes_of(&globals));
     }
