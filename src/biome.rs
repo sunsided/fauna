@@ -71,8 +71,8 @@ pub fn woodland() -> Biome {
     Biome {
         name: "Woodland".into(),
         stands: vec![
-            stand(species::oak(), 110.0, 0.4),
-            stand(species::birch(), 90.0, 0.8),
+            stand(species::oak(), 28.0, 0.4),
+            stand(species::birch(), 35.0, 0.8),
             stand(species::hazel(), 90.0, 0.7),
             ferns(2200.0),
             stand(species::fly_agaric(), 150.0, 0.9),
@@ -89,8 +89,8 @@ pub fn taiga() -> Biome {
     Biome {
         name: "Taiga".into(),
         stands: vec![
-            stand(species::spruce(), 330.0, 0.5),
-            stand(species::birch(), 25.0, 0.9),
+            stand(species::spruce(), 75.0, 0.5),
+            stand(species::birch(), 10.0, 0.9),
             ferns(1300.0),
             stand(species::porcini(), 150.0, 0.9),
             stand(species::chanterelle(), 250.0, 0.9),
@@ -106,7 +106,7 @@ pub fn meadows() -> Biome {
     Biome {
         name: "Meadows".into(),
         stands: vec![
-            stand(species::oak(), 3.0, 0.2),
+            stand(species::oak(), 1.0, 0.2),
             stand(species::boxwood(), 12.0, 0.9),
             clumped(stand(species::daisy(), 3000.0, 0.9), 10),
             clumped(stand(species::poppy(), 2200.0, 0.95), 7),
@@ -123,7 +123,7 @@ pub fn wetland() -> Biome {
     Biome {
         name: "Wetland".into(),
         stands: vec![
-            stand(species::willow(), 22.0, 0.7),
+            stand(species::willow(), 8.0, 0.7),
             stand(species::hazel(), 30.0, 0.8),
             ferns(1300.0),
         ],
@@ -138,7 +138,7 @@ pub fn palm_grove() -> Biome {
     Biome {
         name: "Palm grove".into(),
         stands: vec![
-            stand(species::palm(), 60.0, 0.9),
+            stand(species::palm(), 23.0, 0.9),
             stand(species::boxwood(), 40.0, 0.8),
             stand(species::sunflower(), 300.0, 0.97),
         ],

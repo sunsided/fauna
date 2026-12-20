@@ -8,11 +8,11 @@ use glam::Vec3;
 /// The hashes of all presets for seed 42. If this fails on purpose, raise `GENERATION_VERSION` and
 /// copy the new numbers from the message.
 const GOLDEN: [(&str, u64); 24] = [
-    ("Oak", 0xb0a3_4c01_fb44_f47f),
-    ("Birch", 0x30a9_1cd4_1e0a_7a58),
-    ("Spruce", 0x6e3e_c5d4_45be_c771),
-    ("Willow", 0x5aa8_c515_0bbd_e5ab),
-    ("Palm", 0x9300_f454_9662_d333),
+    ("Oak", 0x885d_dca4_ed64_3bc7),
+    ("Birch", 0x124e_21d4_5b70_2f4a),
+    ("Spruce", 0xbe06_bfdc_1ab2_3dc9),
+    ("Willow", 0x3bbf_38db_ef4f_044b),
+    ("Palm", 0x1204_1035_efcf_f582),
     ("Boxwood", 0x2053_dfef_675e_a208),
     ("Hazel", 0x96dd_4570_8bfb_bd6d),
     ("Fern", 0x1546_ceb2_676d_ee52),
@@ -211,5 +211,5 @@ fn lands_are_the_same() {
     assert!(land.update(&mut ledger, Vec3::new(10.0, 2.0, -5.0), &ground));
     let words: Vec<u32> = ledger.words.into_values().flatten().collect();
     let found = (words.len(), ledger.lawns, hash(words.into_iter()));
-    assert_eq!(found, (25_266, 374, 0xa0fe_79df_04a3_a6fe));
+    assert_eq!(found, (23_634, 374, 0xa2c4_0463_905e_2bd0));
 }

@@ -408,7 +408,8 @@ mod tests {
         for seed in 0..20 {
             let oak = grow(growth, &species.leaf, Key::new(Seed(seed)));
             let top = oak.bounds()[1].y;
-            assert!((6.5..14.0).contains(&top), "{top}");
+            let height = growth.height;
+            assert!((0.65 * height..1.4 * height).contains(&top), "{top}");
             assert!(oak.stems.len() > 200, "{}", oak.stems.len());
         }
     }

@@ -30,6 +30,10 @@ const NIGHT_MIST: [f32; 3] = [0.06, 0.08, 0.14];
 /// How fast the wind carries the clouds, in metres per second, in a fresh breeze.
 const CLOUD_SPEED: f32 = 15.0;
 
+/// How high the eyes of someone standing are, in metres: where the camera looks in the forest
+/// and the land.
+pub const EYES: f32 = 1.7;
+
 /// The weather of the stage.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Sky {
@@ -404,9 +408,9 @@ impl Stage {
     fn show_forest(&mut self, gfx: &Graphics, request: &Request) {
         // Ferns grow in patches.
         let growing = [
-            (species::oak(), 2500, 1),
-            (species::birch(), 3000, 1),
-            (species::spruce(), 3500, 1),
+            (species::oak(), 600, 1),
+            (species::birch(), 1200, 1),
+            (species::spruce(), 800, 1),
             (species::hazel(), 1000, 1),
             (species::fern(), 3000, 14),
         ];
@@ -415,7 +419,7 @@ impl Stage {
             self.scatter(gfx, &species, (n, clump), [21.0, 260.0], seed);
         }
         self.sow(gfx, &species::lawn(), Seed(request.seed), 120.0);
-        self.center = Vec3::Y * 4.0;
+        self.center = Vec3::Y * EYES;
         self.size = 9.5;
     }
 
@@ -425,7 +429,7 @@ impl Stage {
         let mut work = Groundwork::new(&Biome::presets(), Seed(request.seed), land::VIEW);
         let start = land.clearing();
         work.nearest_first(start, &|x, z| land.spot(x, z));
-        self.center = Vec3::new(start.x, land.height(start) + 3.0, start.y);
+        self.center = Vec3::new(start.x, land.height(start) + EYES, start.y);
         self.size = 14.0;
         self.growing = Some((land, work));
     }
@@ -435,6 +439,14 @@ impl Stage {
         let growing = self.growing.as_ref().map(|(land, _)| *land);
 
         self.land.as_ref().map(|(land, _)| *land).or(growing)
+    }
+
+    /// Whether the scene is seen from where one stands in it, rather than from above.
+    pub fn is_at_eye_level(&self) -> bool {
+        matches!(
+            self.shown.as_ref().map(|s| s.scene),
+            Some(Scene::Forest | Scene::Land)
+        )
     }
 
     /// Whether the camera can travel.

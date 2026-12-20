@@ -16,7 +16,7 @@ use crate::args::Args;
 use crate::meter::Meter;
 use crate::orbit::Orbit;
 use crate::panel::{Controls, Panels, Status, distance_for, next_seed};
-use crate::stage::{Request, Scene, Sky, Stage};
+use crate::stage::{EYES, Request, Scene, Sky, Stage};
 use crate::theme;
 
 /// How fast time passes when it does: a day in four minutes.
@@ -97,9 +97,9 @@ impl Game for App {
         stage.plants.settings.level = args.level;
         stage.plants.settings.show_levels = args.show_levels;
 
-        let mut goal = Orbit::framing(stage.center, stage.size);
+        let mut goal = framing(&stage);
         if let Some([x, z]) = args.at.filter(|_| stage.is_endless()) {
-            goal.target = Vec3::new(x, stage.height(Vec2::new(x, z)) + 3.0, z);
+            goal.target = Vec3::new(x, stage.height(Vec2::new(x, z)) + EYES, z);
         }
         goal.zoom(args.zoom);
         if let Some(distance) = args.distance {
@@ -158,7 +158,7 @@ impl Game for App {
         self.orbit.approach(&self.goal, dt);
         let eye = self.orbit.eye();
         let (floor, far) = if self.stage.is_endless() {
-            (self.stage.height(Vec2::new(eye.x, eye.z)) + 1.7, 1600.0)
+            (self.stage.height(Vec2::new(eye.x, eye.z)) + EYES, 1600.0)
         } else {
             (0.03, 400.0)
         };
@@ -225,6 +225,17 @@ impl Game for App {
         });
         goal.zoom(distance / goal.distance);
     }
+}
+
+/// The camera that shows what `stage` shows: from about where one stands, nearly level, in the
+/// forest and the land.
+fn framing(stage: &Stage) -> Orbit {
+    let mut orbit = Orbit::framing(stage.center, stage.size);
+    if stage.is_at_eye_level() {
+        // About 30 cm above the eyes at the usual distance.
+        orbit.pitch = 0.02;
+    }
+    orbit
 }
 
 /// What `controls` ask to show.
@@ -297,7 +308,7 @@ impl App {
         }
         self.goal.target += step * dt;
         let at = Vec2::new(self.goal.target.x, self.goal.target.z);
-        self.goal.target.y = self.stage.height(at) + 3.0;
+        self.goal.target.y = self.stage.height(at) + EYES;
     }
 
     /// Measure frames if asked to, print the result and quit.
@@ -331,7 +342,7 @@ impl App {
         if self.framed != shown {
             self.framed = shown;
             let yaw = self.goal.yaw;
-            self.goal = Orbit::framing(self.stage.center, self.stage.size);
+            self.goal = framing(&self.stage);
             self.goal.yaw = yaw;
         }
     }
