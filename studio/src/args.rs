@@ -50,6 +50,8 @@ pub struct Args {
     pub screenshot: Option<PathBuf>,
     /// How much the plants may cost.
     pub quality: Quality,
+    /// Smooth edges with DLAA instead of several samples per pixel; `None` for DLAA at ultra.
+    pub dlaa: Option<bool>,
     /// The time of day, in hours from midnight.
     pub hour: f32,
     /// How far the whole sky is turned around, in degrees.
@@ -79,6 +81,7 @@ impl Default for Args {
             sunlight: 1.0,
             screenshot: None,
             quality: Quality::default(),
+            dlaa: None,
             hour: 14.0,
             turn: 98.0,
         }
@@ -122,11 +125,28 @@ impl Args {
                 "--sunlight" => parsed.sunlight = value()?.parse()?,
                 "--screenshot" => parsed.screenshot = Some(value()?.into()),
                 "--quality" => parsed.quality = quality(&value()?)?,
+                "--aa" => parsed.dlaa = Some(dlaa(&value()?)?),
                 _ => anyhow::bail!("unknown option {option}"),
             }
         }
 
         Ok(parsed)
+    }
+}
+
+impl Args {
+    /// Whether to smooth edges with DLAA, where the computer can.
+    pub fn wants_dlaa(&self) -> bool {
+        self.dlaa.unwrap_or(self.quality == Quality::Ultra)
+    }
+}
+
+/// Whether the antialiasing called `name` is DLAA.
+fn dlaa(name: &str) -> Result<bool> {
+    match name.to_lowercase().as_str() {
+        "dlaa" => Ok(true),
+        "msaa" => Ok(false),
+        _ => anyhow::bail!("no antialiasing {name}; there are msaa and dlaa"),
     }
 }
 
@@ -182,6 +202,13 @@ mod tests {
         );
         assert_eq!(args.yaw, Some(-30.0));
         assert_eq!(args.quality, Quality::Ultra);
+        assert!(args.wants_dlaa());
+        let msaa = Args::parse("--quality ultra --aa MSAA".split(' ').map(String::from));
+        assert!(!msaa.expect("valid options").wants_dlaa());
+        let dlaa = Args::parse("--aa dlaa".split(' ').map(String::from));
+        assert!(dlaa.expect("valid options").wants_dlaa());
+        assert!(!Args::default().wants_dlaa());
+        assert!(Args::parse("--aa fxaa".split(' ').map(String::from)).is_err());
         assert!(Args::parse(["--seed".into()].into_iter()).is_err());
         assert!(Args::parse(["--tree".into()].into_iter()).is_err());
     }

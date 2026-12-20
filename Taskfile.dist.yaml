@@ -12,6 +12,11 @@ tasks:
     cmds:
       - cargo run --release -p fauna-studio -- {{.CLI_ARGS}}
 
+  run:dlaa:
+    desc: Run the studio with DLAA on an NVIDIA card (needs DLSS_SDK and VULKAN_SDK, see lint:dlss)
+    cmds:
+      - cargo run --release -p fauna-studio --features dlss -- --aa dlaa {{.CLI_ARGS}}
+
   example:ecs:
     desc: Walk through an endless landscape that a sillyecs world runs
     cmds:
@@ -33,7 +38,7 @@ tasks:
   test:
     desc: Run the tests
     cmds:
-      - cargo test --workspace --all-features
+      - cargo test --workspace --features fauna/serde
 
   test:wasm:
     desc: Check that seeds give the same plants on WebAssembly (needs wasmtime and the target wasm32-wasip1)
@@ -50,8 +55,17 @@ tasks:
   lint:
     desc: Pedantic clippy with warnings as errors
     cmds:
-      - cargo clippy --workspace --all-targets --all-features -- -D warnings
+      - cargo clippy --workspace --all-targets --features fauna/serde -- -D warnings
       - cargo clippy --no-default-features --all-targets -- -D warnings
+
+  lint:dlss:
+    desc: Pedantic clippy and tests with DLAA (needs the DLSS SDK in DLSS_SDK and VULKAN_SDK, e.g. /usr)
+    preconditions:
+      - sh: test -n "$DLSS_SDK" && test -n "$VULKAN_SDK"
+        msg: Set DLSS_SDK to the NVIDIA DLSS SDK and VULKAN_SDK to the Vulkan headers' prefix
+    cmds:
+      - cargo clippy --workspace --all-targets --all-features -- -D warnings
+      - cargo test -p fauna --features dlss --lib dlaa
 
   check:wasm:
     desc: Pedantic clippy for the browser

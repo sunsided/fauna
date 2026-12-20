@@ -155,6 +155,7 @@ impl Game for App {
             (0.03, 400.0)
         };
         self.orbit.apply(&mut ctx.gfx.camera3d, floor, far);
+        self.stage.jitter(&mut ctx.gfx);
         let was_grown = self.is_grown;
         self.is_grown |= self.stage.travel(&mut ctx.gfx, eye);
         if !was_grown {

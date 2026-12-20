@@ -11,6 +11,8 @@ mod atmosphere;
 mod batch;
 mod canopy;
 mod cull;
+#[cfg(all(feature = "dlss", not(target_arch = "wasm32")))]
+mod dlaa;
 mod floor;
 mod grade;
 mod grass;
@@ -36,6 +38,8 @@ pub use atmosphere::{Atmosphere, Clouds};
 use batch::Batch;
 use canopy::{Canopy, Crown};
 use cull::{Blend, Cells, View};
+#[cfg(all(feature = "dlss", not(target_arch = "wasm32")))]
+pub use dlaa::{Dlaa, config as dlaa_config};
 pub use floor::{floor_material, floor_vertex};
 pub use grade::{Grade, Look};
 use grass::Lawns;

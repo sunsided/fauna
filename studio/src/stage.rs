@@ -150,6 +150,9 @@ pub struct Stage {
     grade: Grade,
     /// Shade where things meet, before the fog.
     occlusion: Occlusion,
+    /// Edges smoothed over frames, after the fog and before the grade, where it is on.
+    #[cfg(all(feature = "dlss", not(target_arch = "wasm32")))]
+    dlaa: Option<fauna::render::Dlaa>,
 }
 
 impl Stage {
@@ -170,9 +173,13 @@ impl Stage {
         // Before the sky, so that the fog lies over it.
         let occlusion = Occlusion::new(gfx);
         let atmosphere = Atmosphere::new(gfx);
+        #[cfg(all(feature = "dlss", not(target_arch = "wasm32")))]
+        let dlaa = fauna::render::Dlaa::new(gfx);
         Self {
             occlusion,
             atmosphere,
+            #[cfg(all(feature = "dlss", not(target_arch = "wasm32")))]
+            dlaa,
             grade: Grade::new(gfx, Look::FILM),
             has_sky: false,
             drift: Vec2::ZERO,
@@ -198,10 +205,25 @@ impl Stage {
         }
     }
 
+    /// Move the camera of `gfx` by this frame's fraction of a pixel, where DLAA is on. Call it
+    /// every frame, once the camera is in place.
+    pub fn jitter(&mut self, gfx: &mut Graphics) {
+        #[cfg(all(feature = "dlss", not(target_arch = "wasm32")))]
+        if let Some(dlaa) = &mut self.dlaa {
+            dlaa.jitter(&mut gfx.camera3d);
+        }
+        #[cfg(not(all(feature = "dlss", not(target_arch = "wasm32"))))]
+        let _ = (self, gfx);
+    }
+
     /// Show `request`. Does nothing if that is already there. Returns whether something changed.
     pub fn show(&mut self, gfx: &mut Graphics, request: &Request) -> bool {
         if self.shown.as_ref() == Some(request) {
             return false;
+        }
+        #[cfg(all(feature = "dlss", not(target_arch = "wasm32")))]
+        if let Some(dlaa) = &self.dlaa {
+            dlaa.reset();
         }
 
         self.plants.set_finish(request.finish);

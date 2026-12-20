@@ -9,6 +9,10 @@ authors.workspace = true
 repository.workspace = true
 publish = false
 
+[features]
+## DLAA on NVIDIA cards; see fauna's `dlss` feature for what building needs.
+dlss = ["fauna/dlss"]
+
 [dependencies]
 fauna = { path = "..", features = ["serde"] }
 game-toolkit = { workspace = true, features = ["ui"] }
