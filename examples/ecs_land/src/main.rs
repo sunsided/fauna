@@ -21,6 +21,8 @@
 //! stars come out, and the clouds that drift over the land turn from white to grey. `--time 21.5`
 //! starts at another hour of the day, `--moon 0.25` with another moon: 0 new, 0.5 full.
 //!
+//! `--screenshot shot.png` saves a picture once the land around the walker has grown, and quits.
+//!
 //! Run it with `task example:ecs`.
 
 use fauna::render::{LawnId, floor_material, floor_vertex};
@@ -31,7 +33,7 @@ use fauna::{
 use game_toolkit::prelude::{
     AppConfig, ChannelQueue, Color, Context, DirectionalLight, DirectionalShadow, Fog, Frame, Game,
     GameEvent, Graphics, HeightFog, Key, Lights, MaterialId, MeshId, MeshInstance, Result,
-    ScaleFilter, ScaleMode, Tonemap, run, wgpu,
+    ScaleFilter, ScaleMode, Tonemap, TonemapCurve, run, wgpu,
 };
 use glam::{Mat4, Vec2, Vec3};
 
@@ -113,6 +115,9 @@ const MIST: [f32; 3] = [0.66, 0.74, 0.70];
 /// The hour of the day at start: in the afternoon, with the sun about 28° up, so that shadows
 /// are long.
 const AFTERNOON: f32 = 15.6;
+
+/// Seconds after the start at which `--screenshot` takes its picture: the land has grown by then.
+const SETTLE: f32 = 20.0;
 /// How far the sky is turned around, in radians, so that the walker sets out with the sun on its
 /// right.
 const TURN: f32 = 1.834;
@@ -197,6 +202,8 @@ struct EcsLand {
     drift: Vec2,
     /// How long the clouds have lived, in seconds.
     cloud_age: f32,
+    /// Where to save a picture, and the seconds since the start.
+    screenshot: Option<(std::path::PathBuf, f32)>,
 }
 
 impl Game for EcsLand {
@@ -221,6 +228,8 @@ impl Game for EcsLand {
         let atmosphere = Atmosphere::new(gfx);
         atmosphere.set_enabled(gfx, true);
         gfx.tonemap = Tonemap {
+            // `Look::FILM` is graded for it.
+            curve: TonemapCurve::Agx,
             bloom_threshold: 1.5,
             bloom_strength: 0.07,
             ..Tonemap::default()
@@ -244,6 +253,7 @@ impl Game for EcsLand {
                 .unwrap_or(MOON_AGE),
             drift: Vec2::ZERO,
             cloud_age: 0.0,
+            screenshot: arg("--screenshot").map(|path| (path.into(), 0.0)),
         })
     }
 
@@ -256,6 +266,16 @@ impl Game for EcsLand {
             self.quality = Quality::ALL[i];
         }
         self.film ^= ctx.input.key_pressed(Key::KeyG);
+        if let Some((path, age)) = &mut self.screenshot {
+            let was = *age;
+            *age += dt;
+            if was < SETTLE && *age >= SETTLE {
+                ctx.gfx.request_screenshot(path.clone());
+            }
+            if *age > SETTLE + 0.5 {
+                ctx.quit();
+            }
+        }
         self.passing ^= ctx.input.key_pressed(Key::KeyT);
         if self.passing {
             let hours = dt * HOURS_PER_SECOND;
