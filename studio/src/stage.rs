@@ -580,6 +580,7 @@ impl Stage {
             points: Vec::new(),
             sky: None,
             environment: None,
+            probes: None,
             fog: Some(Fog {
                 color: Color::rgb(r, g, b),
                 density,

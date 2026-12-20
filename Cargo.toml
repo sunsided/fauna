@@ -16,13 +16,13 @@ glam = "0.34"
 # The hooks for DLAA (`AppConfig::instance_factory`, `device_factory`) are on game-toolkit's main
 # but not released yet. Drop this once a release after 0.19.1 has them.
 [patch.crates-io]
-game-toolkit = { git = "https://github.com/sunsided/game-toolkit", rev = "f2287df19b2fa56451b42146b2ca785469a3b896" }
-game-toolkit-assets = { git = "https://github.com/sunsided/game-toolkit", rev = "f2287df19b2fa56451b42146b2ca785469a3b896" }
-game-toolkit-core = { git = "https://github.com/sunsided/game-toolkit", rev = "f2287df19b2fa56451b42146b2ca785469a3b896" }
-game-toolkit-ecs = { git = "https://github.com/sunsided/game-toolkit", rev = "f2287df19b2fa56451b42146b2ca785469a3b896" }
-game-toolkit-gfx = { git = "https://github.com/sunsided/game-toolkit", rev = "f2287df19b2fa56451b42146b2ca785469a3b896" }
-game-toolkit-input = { git = "https://github.com/sunsided/game-toolkit", rev = "f2287df19b2fa56451b42146b2ca785469a3b896" }
-game-toolkit-ui = { git = "https://github.com/sunsided/game-toolkit", rev = "f2287df19b2fa56451b42146b2ca785469a3b896" }
+game-toolkit = { git = "https://github.com/sunsided/game-toolkit", rev = "195bca681d9d45fed97db88dcef0c3d025e44406" }
+game-toolkit-assets = { git = "https://github.com/sunsided/game-toolkit", rev = "195bca681d9d45fed97db88dcef0c3d025e44406" }
+game-toolkit-core = { git = "https://github.com/sunsided/game-toolkit", rev = "195bca681d9d45fed97db88dcef0c3d025e44406" }
+game-toolkit-ecs = { git = "https://github.com/sunsided/game-toolkit", rev = "195bca681d9d45fed97db88dcef0c3d025e44406" }
+game-toolkit-gfx = { git = "https://github.com/sunsided/game-toolkit", rev = "195bca681d9d45fed97db88dcef0c3d025e44406" }
+game-toolkit-input = { git = "https://github.com/sunsided/game-toolkit", rev = "195bca681d9d45fed97db88dcef0c3d025e44406" }
+game-toolkit-ui = { git = "https://github.com/sunsided/game-toolkit", rev = "195bca681d9d45fed97db88dcef0c3d025e44406" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

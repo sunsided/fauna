@@ -4,9 +4,9 @@
 //! It needs an NVIDIA card with the Vulkan backend, and its own device, so [`config`] has to set
 //! up the window before it opens. Each frame the camera moves by a fraction of a pixel
 //! ([`Dlaa::jitter`]), and DLSS ([`dlss_wgpu`]) gathers the pictures of several frames into one.
-//! Motion vectors tell it where each pixel was on the frame before. They follow the camera only:
-//! what sways in the wind gets the motion of the place behind it, and DLSS gives up its history
-//! there.
+//! Motion vectors tell it where each pixel was on the frame before: the toolkit's
+//! ([`PostPass::motion`]). They follow the camera only over plants: what sways in the wind gets
+//! the motion of the place behind it, and DLSS gives up its history there.
 //!
 //! The program has to find NVIDIA's library at run time: `libnvidia-ngx-dlss.so.310.9.16` (or
 //! `nvngx_dlss.dll`) next to it, or in `$DLSS_SDK/lib/<platform>/rel`.
@@ -16,23 +16,16 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
-use bytemuck::{Pod, Zeroable};
 use dlss_wgpu::super_resolution::{
     DlssSuperResolution, DlssSuperResolutionExposure, DlssSuperResolutionRenderParameters,
 };
 use dlss_wgpu::{DlssFeatureFlags, DlssPerfQualityMode, DlssSdk, FeatureSupport};
 use game_toolkit::prelude::{
-    AppConfig, Camera3D, Graphics, Mat4, PostEffect, PostPass, PostStage, Result, SceneCamera,
-    anyhow, wgpu,
+    AppConfig, Camera3D, Graphics, PostEffect, PostPass, PostStage, Result, anyhow, wgpu,
 };
-use glam::Mat4 as GlamMat4;
 use uuid::Uuid;
 
-use super::atmosphere::full_screen;
-use crate::math::{count, float};
-
-/// The motion vector shader.
-const WGSL: &str = include_str!("../shaders/motion.wgsl");
+use crate::math::float;
 
 /// Tells NVIDIA's library which program this is.
 const PROJECT_ID: Uuid = Uuid::from_u128(0x6a1e_93f2_4c0d_4b7e_9d55_f0a7_31c8_e2b4);
@@ -46,9 +39,6 @@ const PHASES: u32 = 8;
 /// How many pixels the picture moves per pixel of jitter that DLSS is told about. Measured: on a
 /// still wall, +1 comes closest to the same frame with 4 samples per pixel, and -1 farthest.
 const PICTURE_PER_JITTER: f32 = 1.0;
-
-/// The format of the motion vectors: 16-bit floats lose a fraction of a pixel at fast motion.
-const MOTION_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rg32Float;
 
 /// Whether [`config`] found DLSS, and the device the toolkit made still has it.
 static SUPPORTED: AtomicBool = AtomicBool::new(false);
@@ -161,37 +151,12 @@ impl Dlaa {
         if !SUPPORTED.load(Ordering::Relaxed) {
             return None;
         }
-        let device = gfx.device();
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("motion.wgsl"),
-            source: wgpu::ShaderSource::Wgsl(WGSL.into()),
-        });
-        let uniform = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("fauna.motion"),
-            size: u64::from(count(size_of::<Uniform>())),
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        let layout = layout(device);
-        let pipeline = full_screen(
-            device,
-            &module,
-            &[&layout],
-            "fs_motion",
-            MOTION_FORMAT,
-            wgpu::MultisampleState::default(),
-            None,
-        );
         let shared = Rc::new(Shared::default());
         let effect = DlaaEffect {
             shared: Rc::clone(&shared),
             adapter: gfx.adapter().clone(),
-            layout,
-            uniform,
-            pipeline,
             sdk: None,
             run: None,
-            before: [0.0; 2],
         };
         gfx.add_post_effect(PostStage::Scene, effect);
         log::info!("DLAA is on");
@@ -261,36 +226,16 @@ fn shift_for(camera: &Camera3D, by: [f32; 2], size: [u32; 2]) -> [f32; 2] {
     })
 }
 
-/// The uniform of `motion.wgsl`.
-#[repr(C)]
-#[derive(Clone, Copy, Pod, Zeroable)]
-struct Uniform {
-    /// Clip space of this frame to clip space of the frame before, both as drawn.
-    to_before: Mat4,
-    /// Width and height of the scene in pixels.
-    size: [f32; 4],
-    /// How far the jitter moved the picture, in pixels: this frame, then the one before.
-    shift: [f32; 4],
-}
-
 /// The effect behind a [`Dlaa`].
 struct DlaaEffect {
     /// What the [`Dlaa`] tells it.
     shared: Rc<Shared>,
     /// The adapter of the device, for DLSS.
     adapter: wgpu::Adapter,
-    /// The uniform and the depth of the motion vector pass.
-    layout: wgpu::BindGroupLayout,
-    /// The [`Uniform`].
-    uniform: wgpu::Buffer,
-    /// Draws the motion vectors.
-    pipeline: wgpu::RenderPipeline,
     /// DLSS, once it started.
     sdk: Option<Arc<Mutex<DlssSdk>>>,
     /// DLSS for the size of the scene, and its targets.
     run: Option<Run>,
-    /// How far the jitter moved the picture of the frame before, in pixels.
-    before: [f32; 2],
 }
 
 /// DLSS for one size of the scene, and its targets.
@@ -301,8 +246,6 @@ struct Run {
     reversed_z: bool,
     /// DLSS itself.
     dlss: DlssSuperResolution,
-    /// The motion vectors.
-    motion: wgpu::TextureView,
     /// What DLSS writes, then copied to the output of the effect.
     output: wgpu::Texture,
 }
@@ -340,11 +283,6 @@ impl Run {
                 view_formats: &[],
             })
         };
-        let motion = target(
-            "fauna.motion",
-            MOTION_FORMAT,
-            wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
-        );
         let output = target(
             "fauna.dlaa",
             pass.format,
@@ -355,13 +293,16 @@ impl Run {
             size: pass.size,
             reversed_z,
             dlss,
-            motion: motion.create_view(&wgpu::TextureViewDescriptor::default()),
             output,
         })
     }
 }
 
 impl PostEffect for DlaaEffect {
+    fn uses_motion(&self) -> bool {
+        true
+    }
+
     fn apply(&mut self, pass: &mut PostPass<'_>) {
         self.shared.size.set(pass.size);
         if !self.shared.failed.get()
@@ -382,10 +323,13 @@ impl PostEffect for DlaaEffect {
 }
 
 impl DlaaEffect {
-    /// Draw the motion vectors, then let DLSS smooth the scene into the output of `pass`.
+    /// Let DLSS smooth the scene into the output of `pass`.
     fn smooth(&mut self, pass: &mut PostPass<'_>) -> Result<()> {
         let (Some(depth), Some(camera)) = (pass.depth, pass.camera) else {
             anyhow::bail!("the scene effects get no depth");
+        };
+        let Some(motion) = pass.motion else {
+            anyhow::bail!("the scene effects get no motion vectors");
         };
         let sdk = match &self.sdk {
             Some(sdk) => Arc::clone(sdk),
@@ -404,7 +348,6 @@ impl DlaaEffect {
             self.run = Some(Run::new(sdk, pass, camera.reversed_z)?);
         }
         let reset = self.shared.reset.replace(false) || is_fresh;
-        let motion = self.draw_motion(pass, depth, camera, reset);
         let run = self.run.as_mut().expect("made above");
 
         // DLSS's commands must follow everything drawn so far in the same submit.
@@ -420,7 +363,7 @@ impl DlaaEffect {
         let params = DlssSuperResolutionRenderParameters {
             color: pass.input,
             depth,
-            motion_vectors: &motion,
+            motion_vectors: motion,
             exposure: DlssSuperResolutionExposure::Automatic,
             bias: None,
             dlss_output: &output,
@@ -441,67 +384,6 @@ impl DlaaEffect {
 
         Ok(())
     }
-
-    /// Draw the motion vectors of the scene with `depth`, seen by `camera`, and return them.
-    /// Without the frame before when `reset`.
-    fn draw_motion(
-        &mut self,
-        pass: &mut PostPass<'_>,
-        depth: &wgpu::TextureView,
-        camera: SceneCamera,
-        reset: bool,
-    ) -> wgpu::TextureView {
-        let shift = self.shared.jitter.get().map(|j| j * PICTURE_PER_JITTER);
-        let before = if reset { shift } else { self.before };
-        self.before = shift;
-        // In 64 bits: far out in the land, places in 32 bits are off by more than a pixel.
-        let now = GlamMat4::from_cols_array_2d(&camera.view_proj).as_dmat4();
-        let then = GlamMat4::from_cols_array_2d(&camera.previous_view_proj).as_dmat4();
-        let uniform = Uniform {
-            to_before: (then * now.inverse()).as_mat4().to_cols_array_2d(),
-            size: [float(pass.size[0]), float(pass.size[1]), 0.0, 0.0],
-            shift: [shift[0], shift[1], before[0], before[1]],
-        };
-        pass.queue
-            .write_buffer(&self.uniform, 0, bytemuck::bytes_of(&uniform));
-        let motion = self.run.as_ref().expect("made in smooth").motion.clone();
-        let bind_group = pass.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("fauna.motion"),
-            layout: &self.layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: self.uniform.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(depth),
-                },
-            ],
-        });
-        let mut render = pass.encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("fauna.motion"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: &motion,
-                depth_slice: None,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                    store: wgpu::StoreOp::Store,
-                },
-            })],
-            depth_stencil_attachment: None,
-            occlusion_query_set: None,
-            timestamp_writes: pass.pass_timestamps("fauna.motion"),
-            multiview_mask: None,
-        });
-        render.set_pipeline(&self.pipeline);
-        render.set_bind_group(0, &bind_group, &[]);
-        render.draw(0..3, 0..1);
-        drop(render);
-
-        motion
-    }
 }
 
 /// Copy all `size` pixels of `from` to `to`.
@@ -520,35 +402,6 @@ fn copy(
             depth_or_array_layers: 1,
         },
     );
-}
-
-/// The layout of the motion vector pass: the uniform, and the depth read texel by texel.
-fn layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
-    device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-        label: Some("fauna.motion"),
-        entries: &[
-            wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
-                },
-                count: None,
-            },
-            wgpu::BindGroupLayoutEntry {
-                binding: 1,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: false },
-                    view_dimension: wgpu::TextureViewDimension::D2,
-                    multisampled: false,
-                },
-                count: None,
-            },
-        ],
-    })
 }
 
 #[cfg(test)]
