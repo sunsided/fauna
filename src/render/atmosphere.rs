@@ -518,7 +518,7 @@ impl PostEffect for FogEffect {
             })],
             depth_stencil_attachment: None,
             occlusion_query_set: None,
-            timestamp_writes: None,
+            timestamp_writes: pass.pass_timestamps("fauna.fog"),
             multiview_mask: None,
         });
         render.set_pipeline(pipeline);

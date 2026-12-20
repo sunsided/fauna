@@ -317,7 +317,7 @@ impl App {
             return;
         };
         if let Some(meter) = meter {
-            meter.collect(&ctx.gfx, self.cpu);
+            meter.collect(&mut ctx.gfx, self.cpu);
             if self.shown_for > SETTLE + *seconds {
                 println!("{}", meter.report());
                 println!("{:?}", self.stage.plants.stats());
@@ -327,7 +327,7 @@ impl App {
                 ctx.quit();
             }
         } else if self.shown_for > SETTLE {
-            *meter = Meter::new(&ctx.gfx);
+            *meter = Meter::new(&mut ctx.gfx);
             if meter.is_none() {
                 log::error!("this GPU has no clock to measure with");
                 ctx.quit();

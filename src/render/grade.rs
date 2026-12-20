@@ -211,6 +211,7 @@ impl PostEffect for GradeEffect {
                 resource: wgpu::BindingResource::TextureView(pass.input),
             }],
         });
+        let timestamp_writes = pass.pass_timestamps("fauna.grade");
         let mut render = pass.encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("fauna.grade"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -224,7 +225,7 @@ impl PostEffect for GradeEffect {
             })],
             depth_stencil_attachment: None,
             occlusion_query_set: None,
-            timestamp_writes: None,
+            timestamp_writes,
             multiview_mask: None,
         });
         render.set_pipeline(pipeline);

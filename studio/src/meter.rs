@@ -1,5 +1,6 @@
 //! Measures how long a frame takes on the CPU and on the GPU, for `--measure`.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -53,6 +54,11 @@ pub struct Meter {
     total: [f32; MARKS as usize],
     /// The longest time on the CPU.
     worst: f32,
+    /// Milliseconds of each render pass by its label, from the toolkit's pass timer; passes
+    /// with the same label add up.
+    passes: BTreeMap<String, f32>,
+    /// Frames whose passes the toolkit timed.
+    timed: u32,
     /// How far the readings on their way are.
     state: State,
     /// Set when [`Self::readable`] can be read.
@@ -64,12 +70,12 @@ pub const FEATURES: wgpu::Features =
     wgpu::Features::TIMESTAMP_QUERY.union(wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS);
 
 impl Meter {
-    /// A clock, if the GPU has one.
-    pub fn new(gfx: &Graphics) -> Option<Self> {
-        let device = gfx.device();
-        if !device.features().contains(FEATURES) {
+    /// A clock, if the GPU has one. It also times each render pass.
+    pub fn new(gfx: &mut Graphics) -> Option<Self> {
+        if !gfx.device().features().contains(FEATURES) || !gfx.set_pass_timing(true) {
             return None;
         }
+        let device = gfx.device();
         let buffer = |usage| {
             device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("studio.meter"),
@@ -92,6 +98,8 @@ impl Meter {
             since: web_time::Instant::now(),
             total: [0.0; MARKS as usize],
             worst: 0.0,
+            passes: BTreeMap::new(),
+            timed: 0,
             state: State::Idle,
             is_mapped: Arc::default(),
         })
@@ -117,7 +125,13 @@ impl Meter {
     }
 
     /// Add the readings that have arrived, and the time `cpu` of the last frame.
-    pub fn collect(&mut self, gfx: &Graphics, cpu: Duration) {
+    pub fn collect(&mut self, gfx: &mut Graphics, cpu: Duration) {
+        if let Some(passes) = gfx.take_pass_timings() {
+            self.timed += 1;
+            for pass in passes {
+                *self.passes.entry(pass.label).or_default() += pass.duration_ms;
+            }
+        }
         let cpu = cpu.as_secs_f32() * 1000.0;
         self.worst = self.worst.max(cpu);
         self.shown += 1;
@@ -162,6 +176,19 @@ impl Meter {
         format!(
             "{} frames. GPU {all:.2} ms: shadows {shadows:.2}, ground {ground:.2}, plants {plants:.2}. CPU {cpu:.2} ms, at most {:.2}. A frame took {frame:.2} ms",
             self.frames, self.worst
-        )
+        ) + &self.report_passes()
+    }
+
+    /// The time of each render pass in a frame, the longest first, on lines of their own.
+    fn report_passes(&self) -> String {
+        let frames = float(count(self.timed.max(1) as usize));
+        let mut passes: Vec<_> = (self.passes.iter())
+            .map(|(label, &total)| (label, total / frames))
+            .collect();
+        passes.sort_by(|a, b| b.1.total_cmp(&a.1));
+        let all: f32 = passes.iter().map(|p| p.1).sum();
+        let lines = passes.iter().map(|(label, ms)| format!("\n  {ms:6.2} ms  {label}"));
+
+        format!("\nRender passes, {all:.2} ms:") + &lines.collect::<String>()
     }
 }
