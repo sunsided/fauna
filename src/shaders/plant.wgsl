@@ -2,6 +2,10 @@
 // file.
 
 // A species. Mirrors `Params` in `src/render/look.rs`.
+// The side of a trunk where moss grows most: the north, which the sun never reaches (-z, see
+// `src/sky.rs`), turned a little to the west, where the rain comes from.
+const DAMP_SIDE: vec3<f32> = vec3<f32>(-0.38, 0.0, -0.92);
+
 struct Params {
     // How far it moves in metres: the whole plant, its limbs, its leaves. w: how much moss grows
     // on the bark.
@@ -200,7 +204,8 @@ fn plant_surface(in: PlantOut, eye: vec3<f32>, is_deep: bool) -> Surface {
         out.color *= cavity;
         out.sky *= cavity;
         let low = 1.0 - smoothstep(0.0, max(params.surface.y, 0.01), in.height);
-        let cover = smoothstep(0.35, 0.8, 0.45 * out.normal.y + 0.55 * low + 0.35 * (1.0 - bump.b) + 0.12 * smooth_normal.z);
+        let damp = dot(smooth_normal, DAMP_SIDE);
+        let cover = smoothstep(0.35, 0.8, 0.45 * out.normal.y + 0.55 * low + 0.35 * (1.0 - bump.b) + 0.3 * damp);
         out.color = mix(out.color, params.moss.rgb * (0.6 + 0.6 * bump.b), cover * params.motion.w);
     }
     return out;
