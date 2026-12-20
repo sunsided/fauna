@@ -118,7 +118,7 @@ const fn texture_size(species: &Species, finish: Finish) -> u32 {
 fn canvases(species: &Species, finish: Finish, size: u32, photo: Option<&Photo>) -> Vec<Canvas> {
     let key = Key::new(Seed(0xfa0a));
     let bark = match photo {
-        Some(photo) => bark::photo(&species.bark, photo, size),
+        Some(photo) => bark::photo(&species.bark, photo, key, size),
         None => bark::paint(&species.bark, key, size),
     };
     let mut layers = vec![bark];
@@ -182,9 +182,11 @@ mod tests {
     }
 
     #[test]
-    fn a_photo_of_bark_is_averaged_down_to_the_texture() {
-        // Black and white texels as on a chessboard, twice as fine as the texture.
-        let size = 2 * texture_size(&species::oak(), Finish::Natural);
+    fn a_photo_of_bark_is_averaged_down_and_laid_over_the_paint() {
+        // Black and white texels as on a chessboard, twice as fine as the texture: averaged, a
+        // plain grey of the photo's own mean lightness, so the painted light and dark stay.
+        let oak = species::oak();
+        let size = 2 * texture_size(&oak, Finish::Natural);
         let texels = (0..size * size)
             .map(|i| match (i % size + i / size) % 2 {
                 0 => [0; 4],
@@ -192,16 +194,19 @@ mod tests {
             })
             .collect();
         let photo = Photo { size, texels };
-        let textures = Textures::paint_with_bark(&species::oak(), Finish::Natural, Some(&photo));
-        let grey = 127..=128;
+        let painted = Textures::paint(&oak, Finish::Natural);
+        let both = Textures::paint_with_bark(&oak, Finish::Natural, Some(&photo));
+        let close = |byte: u8, expected: f32| (f32::from(byte) - expected * 255.0).abs() <= 1.5;
+        let channel = |bytes: &[Vec<u8>], i: usize| f32::from(bytes[0][i]) / 255.0;
 
-        for (color, normal) in textures.color[0][..16]
-            .chunks(4)
-            .zip(textures.normal[0].chunks(4))
-        {
-            assert!(color[..3].iter().all(|c| grey.contains(c)), "{color:?}");
-            assert_eq!(color[3], 255, "bark is opaque");
-            assert!(grey.contains(&normal[2]), "the height comes from alpha");
+        for i in (0..64).step_by(4) {
+            for (c, &byte) in both.color[0].iter().enumerate().skip(i).take(3) {
+                let color = math::lerp(channel(&painted.color, c), 0.5, bark::PHOTO_HUE);
+                assert!(close(byte, color), "colour {c}");
+            }
+            assert_eq!(both.color[0][i + 3], 255, "bark is opaque");
+            let height = math::lerp(channel(&painted.normal, i + 2), 0.5, bark::PHOTO_HEIGHT);
+            assert!(close(both.normal[0][i + 2], height), "height {i}");
         }
     }
 

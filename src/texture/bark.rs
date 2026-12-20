@@ -64,11 +64,20 @@ const fn relief(kind: BarkKind) -> f32 {
     }
 }
 
-/// `photo` as the pattern of `bark`, `size` texels wide: each texel the average of the texels of
-/// `photo` under it. Pixel art takes the colours of `bark`.
-pub(super) fn photo(bark: &Bark, photo: &Photo, size: u32) -> Canvas {
+/// How much of the colour of a photo of bark shows; the rest is the painted colour of the species.
+pub(super) const PHOTO_HUE: f32 = 0.35;
+/// How much of the height of a photo of bark shows; the rest is the painted pattern.
+pub(super) const PHOTO_HEIGHT: f32 = 0.5;
+
+/// The painted pattern of `bark` with the detail of `photo`, `size` texels wide: the colours and
+/// the large shapes of the species, the fine light and dark and the relief of the photo. Each
+/// texel of the photo's averages the texels of `photo` under it.
+pub(super) fn photo(bark: &Bark, photo: &Photo, key: Key, size: u32) -> Canvas {
     let scale = (photo.size / size).max(1);
     let texel = |x: u32, y: u32| photo.texels[index(y % photo.size * photo.size + x % photo.size)];
+    let lightness = |c: [u8; 4]| (f32::from(c[0]) + f32::from(c[1]) + f32::from(c[2])) / 765.0;
+    let mean = photo.texels.iter().copied().map(lightness).sum::<f32>()
+        / float(math::count(photo.texels.len()));
 
     Canvas::tile(
         size,
@@ -85,10 +94,14 @@ pub(super) fn photo(bark: &Bark, photo: &Photo, size: u32) -> Canvas {
                 }
             }
             let [red, green, blue, height] = sum.map(|c| c / (255.0 * float(scale * scale)));
+            let seen = Vec3::new(red, green, blue);
+            let detail = (seen.element_sum() / 3.0) / mean.max(1e-3);
+            let (painted, light) = pattern(bark.kind, key, x, y);
+            let color = mix(bark.dark, bark.light, light) * detail;
             Texel {
-                color: Vec3::new(red, green, blue),
+                color: color.lerp(seen, PHOTO_HUE).clamp(Vec3::ZERO, Vec3::ONE),
                 alpha: 1.0,
-                height,
+                height: math::lerp(painted, height, PHOTO_HEIGHT),
                 glow: 0.0,
             }
         },
