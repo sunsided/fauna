@@ -66,5 +66,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         let lichen = smoothstep(0.60, 0.70, patches + 0.3 * (height - 0.5));
         color = mix(color, vec3<f32>(0.30, 0.31, 0.22), lichen * 0.5);
     }
-    return vec4<f32>(scene_fog(in.world, color * scene_light(in.world, n)), 1.0);
+    // Rough, not metal: a faint sheen where the sun grazes the stones, none on earth.
+    let roughness = select(0.75 + 0.2 * height, 0.95, is_ground);
+    return vec4<f32>(scene_fog(in.world, scene_pbr(in.world, n, color, 0.0, roughness, 1.0)), 1.0);
 }
