@@ -13,6 +13,16 @@ repository = "https://github.com/sunsided/fauna"
 game-toolkit = { version = "0.20", default-features = false }
 glam = "0.34"
 
+# Material textures (game-toolkit PR #217) are not released yet. Drop this once a release has them.
+[patch.crates-io]
+game-toolkit = { git = "https://github.com/sunsided/game-toolkit", rev = "a8a08f3e9fb9d1d960f43c3253baf25161ce845a" }
+game-toolkit-assets = { git = "https://github.com/sunsided/game-toolkit", rev = "a8a08f3e9fb9d1d960f43c3253baf25161ce845a" }
+game-toolkit-core = { git = "https://github.com/sunsided/game-toolkit", rev = "a8a08f3e9fb9d1d960f43c3253baf25161ce845a" }
+game-toolkit-ecs = { git = "https://github.com/sunsided/game-toolkit", rev = "a8a08f3e9fb9d1d960f43c3253baf25161ce845a" }
+game-toolkit-gfx = { git = "https://github.com/sunsided/game-toolkit", rev = "a8a08f3e9fb9d1d960f43c3253baf25161ce845a" }
+game-toolkit-input = { git = "https://github.com/sunsided/game-toolkit", rev = "a8a08f3e9fb9d1d960f43c3253baf25161ce845a" }
+game-toolkit-ui = { git = "https://github.com/sunsided/game-toolkit", rev = "a8a08f3e9fb9d1d960f43c3253baf25161ce845a" }
+
 [workspace.lints.rust]
 unsafe_code = "forbid"
 missing_docs = "warn"

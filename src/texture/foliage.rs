@@ -2,7 +2,7 @@
 
 use glam::{Vec2, Vec3};
 
-use super::canvas::{Canvas, Texel, mix, ramp};
+use super::canvas::{Canvas, Detail, Texel, mix, ramp};
 use crate::leaf;
 use crate::math::{self, GOLDEN_ANGLE, float};
 use crate::seed::{Key, Purpose};
@@ -31,7 +31,14 @@ struct Placed {
 }
 
 /// Paint leaf or sprig number `variant` of `species`, with spots, bites and dry tips if `worn`.
-pub(super) fn leaf(species: &Species, variant: u8, key: Key, size: u32, worn: bool) -> Canvas {
+pub(super) fn leaf(
+    species: &Species,
+    variant: u8,
+    key: Key,
+    size: u32,
+    worn: bool,
+    detail: Option<&Detail<'_>>,
+) -> Canvas {
     let palette = &species.palette;
     let mut colors = ramp(palette.shade, palette.leaf).to_vec();
     colors.push(palette.accent);
@@ -54,12 +61,12 @@ pub(super) fn leaf(species: &Species, variant: u8, key: Key, size: u32, worn: bo
             length: 1.0,
             key,
         };
-        paint_leaf(&mut canvas, species, variant, whole, worn);
+        paint_leaf(&mut canvas, species, variant, whole, (worn, detail));
         return canvas;
     }
 
     for placed in sprig(species, key) {
-        paint_leaf(&mut canvas, species, variant, placed, worn);
+        paint_leaf(&mut canvas, species, variant, placed, (worn, detail));
     }
 
     canvas
@@ -95,8 +102,15 @@ fn sprig(species: &Species, key: Key) -> Vec<Placed> {
         .collect()
 }
 
-/// Paint one leaf, and the piece of twig below it.
-fn paint_leaf(canvas: &mut Canvas, species: &Species, variant: u8, placed: Placed, worn: bool) {
+/// Paint one leaf, and the piece of twig below it, with spots, bites and dry tips if `worn`, and
+/// `detail` laid over it from base to tip and edge to edge.
+fn paint_leaf(
+    canvas: &mut Canvas,
+    species: &Species,
+    variant: u8,
+    placed: Placed,
+    (worn, detail): (bool, Option<&Detail<'_>>),
+) {
     let Placed {
         base,
         dir,
@@ -134,6 +148,9 @@ fn paint_leaf(canvas: &mut Canvas, species: &Species, variant: u8, placed: Place
             let sample = species.leaf.shape.sample(width, variant, u, v);
             let alpha = (sample.margin * edge + 0.5).clamp(0.0, 1.0);
             let texel = paint.texel(sample, alpha, v);
+            let texel = detail.map_or(texel, |detail| {
+                detail.lay(texel, detail.photo.between(0.5 + u / width, 1.0 - v))
+            });
             let texel = wear.as_ref().map_or(texel, |wear| {
                 wear.apply(texel, sample, Vec2::new(u, v), edge)
             });

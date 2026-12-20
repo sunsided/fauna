@@ -3,6 +3,7 @@
 use game_toolkit::prelude::{Graphics, MaterialDesc, MaterialId, MeshVertex, wgpu};
 
 use super::grass::reach;
+use super::photo::FLOORS;
 use crate::floor::Floor;
 use crate::math;
 use crate::species::{Habit, Species};
@@ -18,13 +19,31 @@ const FLOOR_WGSL: &str = concat!(
 /// A material that paints the ground with the [`Floor`]s that [`floor_vertex`] gives each vertex.
 /// Draw the ground with it through `Painter::mesh_textured`, with the texture of
 /// [`Plants::canopy`](super::Plants::canopy) so that it is darker under the crowns of plants; or
-/// through `Painter::mesh_ex`, under an open sky.
+/// through `Painter::mesh_ex`, under an open sky. Each floor is a photo from `assets/textures`;
+/// each call uploads them anew, so make the material once.
+///
+/// # Panics
+///
+/// If the device does not take a texture array of seven layers of 512 by 512 texels, which every
+/// device wgpu runs on does.
 pub fn floor_material(gfx: &mut Graphics) -> MaterialId {
     // The ground is seen from above only, and the hems of its pieces face outwards.
     let look = MaterialDesc::new("fauna.floor", FLOOR_WGSL)
         .with_cull_mode(Some(wgpu::Face::Back))
-        .with_texture();
-    gfx.create_material(&look)
+        .with_texture()
+        .with_material_textures(1);
+    let material = gfx.create_material(&look);
+    let size = FLOORS[0].size;
+    let layers: Vec<&[u8]> = FLOORS
+        .iter()
+        .map(|photo| bytemuck::cast_slice(&photo.texels))
+        .collect();
+    let photos = gfx
+        .create_texture_array([size, size], &layers, Some("fauna.floor"))
+        .expect("the photos of the floors are all of one size, which every device takes");
+    gfx.set_material_textures(material, &[photos]);
+
+    material
 }
 
 /// A vertex of the ground for [`floor_material`], with the shares of the floors there, as

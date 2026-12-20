@@ -1,12 +1,9 @@
 //! Bark and moss: patterns that repeat in both directions.
 
-use glam::Vec3;
-
 use super::canvas::{Canvas, Texel, mix, ramp};
-use crate::math::{self, TAU, float, index};
+use crate::math::{self, TAU, float};
 use crate::seed::{Key, Purpose};
 use crate::species::{Bark, BarkKind, Palette};
-use crate::texture::Photo;
 
 /// Smooth noise from 0 to 1 that repeats after 1 in both directions, with `nx` by `ny` blobs.
 pub(super) fn noise(key: Key, x: f32, y: f32, [nx, ny]: [u32; 2]) -> f32 {
@@ -62,50 +59,6 @@ const fn relief(kind: BarkKind) -> f32 {
         BarkKind::Papery | BarkKind::Smooth => 0.012,
         BarkKind::Spiny => 0.02,
     }
-}
-
-/// How much of the colour of a photo of bark shows; the rest is the painted colour of the species.
-pub(super) const PHOTO_HUE: f32 = 0.35;
-/// How much of the height of a photo of bark shows; the rest is the painted pattern.
-pub(super) const PHOTO_HEIGHT: f32 = 0.5;
-
-/// The painted pattern of `bark` with the detail of `photo`, `size` texels wide: the colours and
-/// the large shapes of the species, the fine light and dark and the relief of the photo. Each
-/// texel of the photo's averages the texels of `photo` under it.
-pub(super) fn photo(bark: &Bark, photo: &Photo, key: Key, size: u32) -> Canvas {
-    let scale = (photo.size / size).max(1);
-    let texel = |x: u32, y: u32| photo.texels[index(y % photo.size * photo.size + x % photo.size)];
-    let lightness = |c: [u8; 4]| (f32::from(c[0]) + f32::from(c[1]) + f32::from(c[2])) / 765.0;
-    let mean = photo.texels.iter().copied().map(lightness).sum::<f32>()
-        / float(math::count(photo.texels.len()));
-
-    Canvas::tile(
-        size,
-        relief(bark.kind),
-        &ramp(bark.dark, bark.light),
-        |x, y| {
-            let first = |t: f32| math::whole(t * float(size), size - 1) * photo.size / size;
-            let (column, row) = (first(x), first(y));
-            let mut sum = [0.0; 4];
-            for i in 0..scale * scale {
-                let channels = texel(column + i % scale, row + i / scale);
-                for (sum, channel) in sum.iter_mut().zip(channels) {
-                    *sum += f32::from(channel);
-                }
-            }
-            let [red, green, blue, height] = sum.map(|c| c / (255.0 * float(scale * scale)));
-            let seen = Vec3::new(red, green, blue);
-            let detail = (seen.element_sum() / 3.0) / mean.max(1e-3);
-            let (painted, light) = pattern(bark.kind, key, x, y);
-            let color = mix(bark.dark, bark.light, light) * detail;
-            Texel {
-                color: color.lerp(seen, PHOTO_HUE).clamp(Vec3::ZERO, Vec3::ONE),
-                alpha: 1.0,
-                height: math::lerp(painted, height, PHOTO_HEIGHT),
-                glow: 0.0,
-            }
-        },
-    )
 }
 
 /// Paint one tile of `bark`.

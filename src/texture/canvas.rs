@@ -4,9 +4,14 @@ use glam::Vec3;
 
 use crate::math::{self, count, float, index};
 use crate::species::Rgb;
+use crate::texture::Photo;
 
 /// The alpha at which the shaders cut.
 const CUT: f32 = 0.5;
+/// How much of the colour of a photo laid over bark or moss shows; the rest is the painted colour.
+pub(super) const PHOTO_HUE: f32 = 0.35;
+/// How much of the height of a photo laid over a picture shows; the rest is the painted height.
+pub(super) const PHOTO_HEIGHT: f32 = 0.5;
 
 /// A point of a picture.
 #[derive(Clone, Copy, Debug, Default)]
@@ -68,6 +73,29 @@ impl Canvas {
         }
 
         canvas
+    }
+
+    /// Lay `photo` over the picture with [`Detail::lay`], stretched to cover it once. Each
+    /// texel takes the average of the texels of `photo` under it, or the nearest where the photo
+    /// is smaller.
+    pub fn overlay(mut self, photo: &Photo) -> Self {
+        let detail = Detail::new(photo, PHOTO_HUE, 1.0);
+        let scale = (photo.size / self.size).max(1);
+        let size = self.size;
+        for (i, texel) in (0..).zip(&mut self.texels) {
+            let first = |t: u32| t * photo.size / size;
+            let (column, row) = (first(i % size), first(i / size));
+            let mut sum = [0.0; 4];
+            for j in 0..scale * scale {
+                let seen = photo.texel(column + j % scale, row + j / scale);
+                for (sum, channel) in sum.iter_mut().zip(seen) {
+                    *sum += channel;
+                }
+            }
+            *texel = detail.lay(*texel, sum.map(|c| c / float(scale * scale)));
+        }
+
+        self
     }
 
     /// Put `texel` over the one at column `x` and row `y`. The outermost texels stay empty, so
@@ -253,4 +281,50 @@ pub(super) fn ramp(dark: Rgb, light: Rgb) -> [Rgb; 5] {
         let color = Vec3::from(dark) + (Vec3::from(light) - Vec3::from(dark)) * t;
         color.clamp(Vec3::ZERO, Vec3::ONE).to_array()
     })
+}
+
+/// A photo laid over painted texels: the painted colours and shapes stay, and the photo gives its
+/// fine light and dark, some of its colour and [`PHOTO_HEIGHT`] of the height.
+pub(super) struct Detail<'a> {
+    /// The photo.
+    pub photo: &'a Photo,
+    /// Its mean lightness, from 0 to 1.
+    mean: f32,
+    /// How much of its colour shows.
+    hue: f32,
+    /// How much of its light and dark shows.
+    contrast: f32,
+}
+
+impl<'a> Detail<'a> {
+    /// `photo`, `hue` of whose colour and `contrast` of whose light and dark show.
+    pub fn new(photo: &'a Photo, hue: f32, contrast: f32) -> Self {
+        let lightness = |c: &[u8; 4]| (f32::from(c[0]) + f32::from(c[1]) + f32::from(c[2])) / 765.0;
+        let mean =
+            photo.texels.iter().map(lightness).sum::<f32>() / float(count(photo.texels.len()));
+
+        Self {
+            photo,
+            mean,
+            hue,
+            contrast,
+        }
+    }
+
+    /// `texel` with `seen`, a texel of the photo from 0 to 1, laid over it.
+    pub fn lay(&self, mut texel: Texel, seen: [f32; 4]) -> Texel {
+        let [red, green, blue, height] = seen;
+        let seen = Vec3::new(red, green, blue);
+        let detail = math::lerp(
+            1.0,
+            (seen.element_sum() / 3.0) / self.mean.max(1e-3),
+            self.contrast,
+        );
+        texel.color = (texel.color * detail)
+            .lerp(seen, self.hue)
+            .clamp(Vec3::ZERO, Vec3::ONE);
+        texel.height = math::lerp(texel.height, height, PHOTO_HEIGHT);
+
+        texel
+    }
 }

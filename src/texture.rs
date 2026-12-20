@@ -9,7 +9,7 @@ use crate::math::{self, float, index};
 use crate::mesh::Finish;
 use crate::seed::{Key, Seed};
 use crate::species::{Habit, Species};
-use canvas::Canvas;
+use canvas::{Canvas, Detail};
 
 /// The layer with the bark.
 pub const BARK: u8 = 0;
@@ -24,6 +24,13 @@ pub const CAP: u8 = 1;
 /// The layer with the gills under a mushroom's cap.
 pub const GILLS: u8 = 2;
 
+/// How much of the colour of a photo laid over a leaf shows: little, so that autumn colours and
+/// the colours of each species stay.
+const LEAF_HUE: f32 = 0.15;
+/// How much of the light and dark of a photo laid over a leaf shows: the pale veins of a photo
+/// at full strength would make every leaf look variegated.
+const LEAF_CONTRAST: f32 = 0.6;
+
 /// How much larger than the result a texture for [`Finish::Pixel`] is painted.
 const PIXEL_SCALE: u32 = 4;
 
@@ -35,6 +42,41 @@ pub struct Photo {
     pub size: u32,
     /// The rows, `size` by `size`.
     pub texels: Vec<[u8; 4]>,
+}
+
+impl Photo {
+    /// The texel at column `x` and row `y`, from 0 to 1, the last where they reach beyond.
+    fn texel(&self, x: u32, y: u32) -> [f32; 4] {
+        let last = self.size - 1;
+        self.texels[index(y.min(last) * self.size + x.min(last))].map(|c| f32::from(c) / 255.0)
+    }
+
+    /// The photo at `x` and `y` from 0 to 1, between its texels, the edges where they reach beyond.
+    fn between(&self, x: f32, y: f32) -> [f32; 4] {
+        let at = |t: f32| t.clamp(0.0, 1.0) * float(self.size - 1);
+        let (x, y) = (at(x), at(y));
+        let (column, row) = (math::whole(x, self.size - 1), math::whole(y, self.size - 1));
+        let (right, down) = (x - float(column), y - float(row));
+        let mix =
+            |a: [f32; 4], b: [f32; 4], t: f32| std::array::from_fn(|c| math::lerp(a[c], b[c], t));
+        let top = mix(self.texel(column, row), self.texel(column + 1, row), right);
+        let bottom = mix(
+            self.texel(column, row + 1),
+            self.texel(column + 1, row + 1),
+            right,
+        );
+
+        mix(top, bottom, down)
+    }
+}
+
+/// Photos to lay over the painted textures of a species.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Photos<'a> {
+    /// Over the bark, or the strands of a moss; it repeats like them.
+    pub bark: Option<&'a Photo>,
+    /// Over each leaf: the surface of one leaf, its midrib upright, its base at the bottom.
+    pub leaf: Option<&'a Photo>,
 }
 
 /// The textures of a species: two texture arrays with the same layers and all mip levels.
@@ -56,13 +98,13 @@ impl Textures {
     /// Paint the textures of `species`.
     #[must_use]
     pub fn paint(species: &Species, finish: Finish) -> Self {
-        Self::paint_with_bark(species, finish, None)
+        Self::paint_with_photos(species, finish, Photos::default())
     }
 
-    /// Paint the textures of `species`, with `bark` in place of its painted bark, if given. A
-    /// moss or grass has no bark to replace.
+    /// Paint the textures of `species` with `photos` laid over them: the painted colours and
+    /// shapes stay, the photos give the fine detail.
     #[must_use]
-    pub fn paint_with_bark(species: &Species, finish: Finish, bark: Option<&Photo>) -> Self {
+    pub fn paint_with_photos(species: &Species, finish: Finish, photos: Photos<'_>) -> Self {
         let size = texture_size(species, finish);
         let layers = canvases(
             species,
@@ -72,7 +114,7 @@ impl Textures {
             } else {
                 1
             },
-            bark,
+            photos,
         );
         let layers: Vec<_> = match finish {
             Finish::Natural => layers,
@@ -114,26 +156,27 @@ const fn texture_size(species: &Species, finish: Finish) -> u32 {
     }
 }
 
-/// The layers of `species` in `finish`, `size` texels wide, with the bark of `photo` if given.
-fn canvases(species: &Species, finish: Finish, size: u32, photo: Option<&Photo>) -> Vec<Canvas> {
+/// The layers of `species` in `finish`, `size` texels wide, with `photos` laid over them.
+fn canvases(species: &Species, finish: Finish, size: u32, photos: Photos<'_>) -> Vec<Canvas> {
     let key = Key::new(Seed(0xfa0a));
-    let bark = match photo {
-        Some(photo) => bark::photo(&species.bark, photo, key, size),
-        None => bark::paint(&species.bark, key, size),
+    let first = match &species.habit {
+        Habit::Moss(_) | Habit::Grass(_) => bark::moss(&species.palette, key, size),
+        _ => bark::paint(&species.bark, key, size),
     };
-    let mut layers = vec![bark];
+    let leaf_detail = photos
+        .leaf
+        .map(|photo| Detail::new(photo, LEAF_HUE, LEAF_CONTRAST));
+    let mut layers = vec![match photos.bark {
+        Some(photo) => first.overlay(photo),
+        None => first,
+    }];
     match &species.habit {
         Habit::Mushroom(growth) => {
             layers.push(mushroom::cap(&species.palette, growth, key, size));
             layers.push(mushroom::gills(&species.palette, key, size));
         }
-        Habit::Cactus(_) => {
-            // Only the skin, once more to get a second layer.
-            layers.push(layers[0].clone());
-        }
-        Habit::Moss(_) | Habit::Grass(_) => {
-            // The strands, once more to get a second layer.
-            layers[0] = bark::moss(&species.palette, key, size);
+        Habit::Cactus(_) | Habit::Moss(_) | Habit::Grass(_) => {
+            // The skin or the strands once more, to get a second layer.
             layers.push(layers[0].clone());
         }
         habit => {
@@ -145,6 +188,7 @@ fn canvases(species: &Species, finish: Finish, size: u32, photo: Option<&Photo>)
                     size,
                     // Small marks only flicker at the size of pixel art.
                     finish == Finish::Natural,
+                    leaf_detail.as_ref(),
                 ));
             }
             if matches!(habit, Habit::Flower(_)) {
@@ -195,17 +239,24 @@ mod tests {
             .collect();
         let photo = Photo { size, texels };
         let painted = Textures::paint(&oak, Finish::Natural);
-        let both = Textures::paint_with_bark(&oak, Finish::Natural, Some(&photo));
+        let both = Textures::paint_with_photos(
+            &oak,
+            Finish::Natural,
+            Photos {
+                bark: Some(&photo),
+                leaf: None,
+            },
+        );
         let close = |byte: u8, expected: f32| (f32::from(byte) - expected * 255.0).abs() <= 1.5;
         let channel = |bytes: &[Vec<u8>], i: usize| f32::from(bytes[0][i]) / 255.0;
 
         for i in (0..64).step_by(4) {
             for (c, &byte) in both.color[0].iter().enumerate().skip(i).take(3) {
-                let color = math::lerp(channel(&painted.color, c), 0.5, bark::PHOTO_HUE);
+                let color = math::lerp(channel(&painted.color, c), 0.5, canvas::PHOTO_HUE);
                 assert!(close(byte, color), "colour {c}");
             }
             assert_eq!(both.color[0][i + 3], 255, "bark is opaque");
-            let height = math::lerp(channel(&painted.normal, i + 2), 0.5, bark::PHOTO_HEIGHT);
+            let height = math::lerp(channel(&painted.normal, i + 2), 0.5, canvas::PHOTO_HEIGHT);
             assert!(close(both.normal[0][i + 2], height), "height {i}");
         }
     }

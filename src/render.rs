@@ -21,6 +21,7 @@ mod landscape;
 mod look;
 mod mesh;
 mod occlusion;
+mod photo;
 mod pipeline;
 
 use std::collections::BTreeMap;
