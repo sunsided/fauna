@@ -2,7 +2,7 @@
 
 Every texture in this folder is licensed under **CC0 1.0 Universal** (public domain dedication).
 They come from the example sets of [seamsmith](https://github.com/sunsided/seamsmith), which took
-them from Poly Haven and ambientCG; `tools/bake` turned each into one PNG of 512 by 512 texels (256 for leaves),
+them from Poly Haven and ambientCG; `tools/bake` turned each into one PNG of 512 by 512 texels (256 for leaves, moss and stems),
 sRGB colour with the height of the surface in alpha. We credit the authors anyway.
 
 - Poly Haven: <https://polyhaven.com/license>
@@ -25,3 +25,7 @@ sRGB colour with the height of the surface in alpha. We credit the authors anywa
 | `oak_leaf.png` | [Leaf Set 016](https://ambientcg.com/view?id=LeafSet016), a crop | ambientCG | ambientCG |
 | `birch_leaf.png` | [Leaf Set 014](https://ambientcg.com/view?id=LeafSet014), a crop | ambientCG | ambientCG |
 | `ivy_leaf.png` | [Leaf Set 017](https://ambientcg.com/view?id=LeafSet017), a crop | ambientCG | ambientCG |
+| `pale_bark.png` | [Bark 009](https://ambientcg.com/view?id=Bark009) | ambientCG | ambientCG |
+| `palm_trunk.png` | [Palm Tree Bark](https://polyhaven.com/a/palm_tree_bark) | Dimitrios Savva, Rico Cilliers | Poly Haven |
+| `palm_bark.png` | [Palm Bark](https://polyhaven.com/a/palm_bark) | Charlotte Baglioni | Poly Haven |
+| `green_stem.png` | [Bark 005](https://ambientcg.com/view?id=Bark005) | ambientCG | ambientCG |

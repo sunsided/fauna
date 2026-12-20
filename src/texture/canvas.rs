@@ -8,8 +8,6 @@ use crate::texture::Photo;
 
 /// The alpha at which the shaders cut.
 const CUT: f32 = 0.5;
-/// How much of the colour of a photo laid over bark or moss shows; the rest is the painted colour.
-pub(super) const PHOTO_HUE: f32 = 0.35;
 /// How much of the height of a photo laid over a picture shows; the rest is the painted height.
 pub(super) const PHOTO_HEIGHT: f32 = 0.5;
 
@@ -75,14 +73,22 @@ impl Canvas {
         canvas
     }
 
-    /// Lay `photo` over the picture with [`Detail::lay`], stretched to cover it once. Each
-    /// texel takes the average of the texels of `photo` under it, or the nearest where the photo
-    /// is smaller.
-    pub fn overlay(mut self, photo: &Photo) -> Self {
-        let detail = Detail::new(photo, PHOTO_HUE, 1.0);
+    /// Lay `photo` over the picture with [`Detail::lay`], `hue` of its colour showing,
+    /// stretched to cover it once. Each texel takes the average of the texels of `photo` under
+    /// it, or where the photo is smaller, the photo between its texels.
+    pub fn overlay(mut self, photo: &Photo, hue: f32) -> Self {
+        let detail = Detail::new(photo, hue, 1.0);
         let scale = (photo.size / self.size).max(1);
         let size = self.size;
         for (i, texel) in (0..).zip(&mut self.texels) {
+            if photo.size < size {
+                let seen = photo.between(
+                    super::middle(i % size, size),
+                    super::middle(i / size, size),
+                );
+                *texel = detail.lay(*texel, seen);
+                continue;
+            }
             let first = |t: u32| t * photo.size / size;
             let (column, row) = (first(i % size), first(i / size));
             let mut sum = [0.0; 4];

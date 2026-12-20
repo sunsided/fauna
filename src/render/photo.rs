@@ -37,6 +37,14 @@ fn bark_photo(species: &Species) -> Option<&'static Photo> {
         LazyLock::new(|| decode(include_bytes!("../../assets/textures/oak_bark.png")));
     static PINE: LazyLock<Photo> =
         LazyLock::new(|| decode(include_bytes!("../../assets/textures/pine_bark.png")));
+    static PALE: LazyLock<Photo> =
+        LazyLock::new(|| decode(include_bytes!("../../assets/textures/pale_bark.png")));
+    static PALM: LazyLock<Photo> =
+        LazyLock::new(|| decode(include_bytes!("../../assets/textures/palm_trunk.png")));
+    static FIBRE: LazyLock<Photo> =
+        LazyLock::new(|| decode(include_bytes!("../../assets/textures/palm_bark.png")));
+    static STEM: LazyLock<Photo> =
+        LazyLock::new(|| decode(include_bytes!("../../assets/textures/green_stem.png")));
     static CUSHION: LazyLock<Photo> =
         LazyLock::new(|| decode(include_bytes!("../../assets/textures/cushion_moss.png")));
     static SHEET: LazyLock<Photo> =
@@ -46,10 +54,15 @@ fn bark_photo(species: &Species) -> Option<&'static Photo> {
         Habit::Moss(growth) if growth.cushion > CUSHIONS => Some(&CUSHION),
         Habit::Moss(_) => Some(&SHEET),
         Habit::Grass(_) | Habit::Cactus(_) | Habit::Mushroom(_) => None,
+        // The woody stems of climbers are fibrous.
+        Habit::Climber(_) if species.bark.kind == BarkKind::Furrowed => Some(&FIBRE),
         _ => match species.bark.kind {
             BarkKind::Furrowed => Some(&OAK),
             BarkKind::Scaly => Some(&PINE),
-            BarkKind::Papery | BarkKind::Ringed | BarkKind::Smooth | BarkKind::Spiny => None,
+            BarkKind::Papery => Some(&PALE),
+            BarkKind::Ringed => Some(&PALM),
+            BarkKind::Smooth => Some(&STEM),
+            BarkKind::Spiny => None,
         },
     }
 }

@@ -8,7 +8,7 @@ mod mushroom;
 use crate::math::{self, float, index};
 use crate::mesh::Finish;
 use crate::seed::{Key, Seed};
-use crate::species::{Habit, Species};
+use crate::species::{BarkKind, Habit, Species};
 use canvas::{Canvas, Detail};
 
 /// The layer with the bark.
@@ -23,6 +23,20 @@ pub const DISC: u8 = 6;
 pub const CAP: u8 = 1;
 /// The layer with the gills under a mushroom's cap.
 pub const GILLS: u8 = 2;
+
+/// How much of the colour of a photo laid over bark or moss shows; the rest is the painted colour.
+const PHOTO_HUE: f32 = 0.35;
+
+/// How much of the colour of a photo shows over the bark of `species`: little over pale or green
+/// bark, whose colour no photo has, such as the white of a birch.
+fn bark_hue(species: &Species) -> f32 {
+    match (&species.habit, species.bark.kind) {
+        (Habit::Moss(_) | Habit::Grass(_), _) => PHOTO_HUE,
+        (_, BarkKind::Papery) => 0.1,
+        (_, BarkKind::Smooth) => 0.2,
+        _ => PHOTO_HUE,
+    }
+}
 
 /// How much of the colour of a photo laid over a leaf shows: little, so that autumn colours and
 /// the colours of each species stay.
@@ -167,7 +181,7 @@ fn canvases(species: &Species, finish: Finish, size: u32, photos: Photos<'_>) ->
         .leaf
         .map(|photo| Detail::new(photo, LEAF_HUE, LEAF_CONTRAST));
     let mut layers = vec![match photos.bark {
-        Some(photo) => first.overlay(photo),
+        Some(photo) => first.overlay(photo, bark_hue(species)),
         None => first,
     }];
     match &species.habit {
@@ -252,12 +266,37 @@ mod tests {
 
         for i in (0..64).step_by(4) {
             for (c, &byte) in both.color[0].iter().enumerate().skip(i).take(3) {
-                let color = math::lerp(channel(&painted.color, c), 0.5, canvas::PHOTO_HUE);
+                let color = math::lerp(channel(&painted.color, c), 0.5, PHOTO_HUE);
                 assert!(close(byte, color), "colour {c}");
             }
             assert_eq!(both.color[0][i + 3], 255, "bark is opaque");
             let height = math::lerp(channel(&painted.normal, i + 2), 0.5, canvas::PHOTO_HEIGHT);
             assert!(close(both.normal[0][i + 2], height), "height {i}");
+        }
+    }
+
+    #[test]
+    fn a_photo_smaller_than_the_bark_is_stretched_over_it() {
+        // One plain grey, two texels wide: every texel of the bark sees that grey.
+        let oak = species::oak();
+        let photo = Photo {
+            size: 2,
+            texels: vec![[128; 4]; 4],
+        };
+        let painted = Textures::paint(&oak, Finish::Natural);
+        let both = Textures::paint_with_photos(
+            &oak,
+            Finish::Natural,
+            Photos {
+                bark: Some(&photo),
+                leaf: None,
+            },
+        );
+        let grey = 128.0 / 255.0;
+
+        for c in (0..both.color[0].len()).step_by(4 * 97).take(32) {
+            let color = math::lerp(f32::from(painted.color[0][c]) / 255.0, grey, PHOTO_HUE);
+            assert!((f32::from(both.color[0][c]) - color * 255.0).abs() <= 1.5, "colour {c}");
         }
     }
 

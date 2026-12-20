@@ -38,7 +38,7 @@ rust-version.workspace = true
 license.workspace = true
 authors.workspace = true
 repository.workspace = true
-# The name is taken on crates.io, and the toolkit comes from git.
+# The name is taken on crates.io.
 publish = false
 
 [features]

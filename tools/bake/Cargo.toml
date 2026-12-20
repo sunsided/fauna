@@ -10,6 +10,10 @@ repository.workspace = true
 publish = false
 
 [dependencies]
+# Writes the PNGs; seamsmith builds it with PNG already.
+image = { version = "0.25", default-features = false, features = ["png"] }
+# Squeezes the PNGs after.
+oxipng = { version = "10", default-features = false, features = ["parallel", "zopfli"] }
 seamsmith = "0.1"
 
 [lints]
