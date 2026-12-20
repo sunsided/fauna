@@ -92,7 +92,14 @@ fn main() -> Result<(), Box<dyn Error>> {
     let out = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/textures");
     std::fs::create_dir_all(&out)?;
     for (name, color, size) in SETS {
-        let baked = bake(&Texture::load(&examples.join(color))?, size);
+        let path = examples.join(color);
+        let texture = Texture::load(&path).map_err(|e| {
+            format!(
+                "{}: {e}; is it a seamsmith checkout after `git lfs pull`?",
+                path.display()
+            )
+        })?;
+        let baked = bake(&texture, size);
         let path = out.join(format!("{name}.png"));
         baked.save_png(&path, false)?;
         println!("{}", path.display());
