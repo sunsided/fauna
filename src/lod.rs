@@ -19,12 +19,22 @@ pub const BAND: f32 = 0.15;
 pub const SMALLEST: f32 = 1.5;
 /// The switch heights in [`SWITCH`] or [`SWITCH_MESH`] for a plant `size` metres high, all but the
 /// last divided by `ease`. Give [`levels`] its height in pixels with them.
+///
+/// A clump of plants is `whole` metres across and its members `size` high: its meshes switch as a
+/// member would, but its impostor shows no sooner than the whole clump is as small as a plant's
+/// would be. For a single plant, `whole` is `size`.
 #[must_use]
-pub fn limits_for(limits: &[f32], size: f32, ease: f32) -> [f32; SHOWN] {
-    let small = size.max(1e-3) / size.max(SMALLEST);
+pub fn limits_for(limits: &[f32], [size, whole]: [f32; 2], ease: f32) -> [f32; SHOWN] {
     let last = limits.len().saturating_sub(1);
     let mut mine = [0.0; SHOWN];
     for (i, (mine, &limit)) in mine.iter_mut().zip(limits).enumerate() {
+        // The pictures of an impostor are as sharp as its whole is large.
+        let measure = if i == SHOWN - 2 {
+            whole.max(size)
+        } else {
+            size
+        };
+        let small = size.max(1e-3) / measure.max(SMALLEST);
         // Plants still vanish where they always do.
         *mine = if i < last {
             limit / ease.clamp(0.2, 1.0) * small
@@ -98,8 +108,8 @@ mod tests {
 
     #[test]
     fn small_plants_switch_like_larger_ones_but_vanish_as_before() {
-        let flower = limits_for(&SWITCH, 0.5, 1.0);
-        let tree = limits_for(&SWITCH, 10.0, 1.0);
+        let flower = limits_for(&SWITCH, [0.5; 2], 1.0);
+        let tree = limits_for(&SWITCH, [10.0; 2], 1.0);
         // Seen at the same distance, the flower has a tenth of the tree's pixels.
         for level in 0..SHOWN - 1 {
             assert!(
@@ -109,7 +119,7 @@ mod tests {
         }
         assert_eq!(flower[SHOWN - 1], SWITCH[SHOWN - 1]);
         assert_eq!(tree, SWITCH);
-        let eased = limits_for(&SWITCH, 10.0, 0.5);
+        let eased = limits_for(&SWITCH, [10.0; 2], 0.5);
         for level in 0..SHOWN - 1 {
             assert!(
                 (eased[level] - SWITCH[level] * 2.0).abs() < 1e-3,
@@ -117,6 +127,20 @@ mod tests {
             );
         }
         assert_eq!(eased[SHOWN - 1], SWITCH[SHOWN - 1]);
+    }
+
+    #[test]
+    fn clumps_switch_meshes_like_a_member_and_to_the_impostor_like_the_whole() {
+        let fern = limits_for(&SWITCH, [1.0; 2], 1.0);
+        let clump = limits_for(&SWITCH, [1.0, 6.0], 1.0);
+        assert_eq!(clump[..SHOWN - 2], fern[..SHOWN - 2]);
+        // Seen at the same distance, the whole has six times the pixels of a member.
+        assert!((clump[SHOWN - 2] * 6.0 - SWITCH[SHOWN - 2]).abs() < 1e-3);
+        assert!(clump.is_sorted_by(|a, b| a > b), "{clump:?}");
+        assert_eq!(
+            limits_for(&SWITCH_MESH, [1.0, 6.0], 1.0),
+            limits_for(&SWITCH_MESH, [1.0; 2], 1.0)
+        );
     }
 
     #[test]

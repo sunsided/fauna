@@ -12,6 +12,7 @@
 //! ```
 
 pub mod biome;
+pub mod clump;
 pub mod floor;
 pub mod grow;
 pub mod horizon;

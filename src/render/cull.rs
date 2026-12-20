@@ -162,10 +162,20 @@ struct Cell {
     center: Vec3,
     /// The radius of that ball.
     radius: f32,
-    /// The largest extents of the smallest and the largest plant.
+    /// The height of the smallest plant, and the largest extent of the largest plant or clump.
     sizes: [f32; 2],
     /// The plants in [`Cells::plants`].
     plants: Range<usize>,
+}
+
+/// The box around a variant, and the height of the plants it is made of: its own, or for a clump,
+/// that of its largest member.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Shape {
+    /// The lowest and the highest corner of the box.
+    pub bounds: [Vec3; 2],
+    /// The height of a plant in it, which its meshes switch by.
+    pub part: f32,
 }
 
 /// A plant with what culling needs.
@@ -177,8 +187,11 @@ struct Plant {
     radius: f32,
     /// Half the size of the box around it, before it is turned.
     half: Vec3,
-    /// Its largest extent, up or to a side.
+    /// The height of the plants it is made of, which its meshes switch by: for a single plant, its
+    /// largest extent up or to a side.
     size: f32,
+    /// Its largest extent, up or to a side, which its impostor switches by.
+    whole: f32,
     /// Its variant.
     variant: usize,
     /// How dark its spot of shade is, from 0 to 1: see [`Instance::level`].
@@ -188,10 +201,13 @@ struct Plant {
 }
 
 impl Plant {
-    /// The plant at `placement`, with the boxes around all variants.
-    fn new(placement: &Placement, bounds: &[[Vec3; 2]]) -> Self {
-        let variant = variant_of(placement, bounds.len());
-        let [low, high] = bounds[variant];
+    /// The plant at `placement`, with the shapes of all variants.
+    fn new(placement: &Placement, shapes: &[Shape]) -> Self {
+        let variant = variant_of(placement, shapes.len());
+        let Shape {
+            bounds: [low, high],
+            part,
+        } = shapes[variant];
         let (s, c) = math::sin_cos(placement.yaw);
         let middle = (low + high) * 0.5;
         let turned = Vec3::new(
@@ -204,7 +220,8 @@ impl Plant {
             center: placement.pos + turned * placement.scale,
             radius: (high - low).length() * 0.5 * placement.scale,
             half: (high - low) * 0.5 * placement.scale,
-            size: (high - low).max_element() * placement.scale,
+            size: part * placement.scale,
+            whole: (high - low).max_element() * placement.scale,
             variant,
             spot: 1.0,
             instance: Instance {
@@ -256,12 +273,12 @@ fn spot(plants: &[Plant]) -> f32 {
 }
 
 impl Cells {
-    /// Sort the plants at `placements`. `bounds` are the boxes around the variants.
-    pub fn new(placements: &[Placement], bounds: &[[Vec3; 2]]) -> Self {
+    /// Sort the plants at `placements`, with the shapes of the variants.
+    pub fn new(placements: &[Placement], shapes: &[Shape]) -> Self {
         let valid = placements
             .iter()
             .filter(|p| p.pos.is_finite() && p.scale.is_finite());
-        let mut plants: Vec<_> = valid.map(|p| Plant::new(p, bounds)).collect();
+        let mut plants: Vec<_> = valid.map(|p| Plant::new(p, shapes)).collect();
         let Some(low) = plants.iter().map(|p| p.center).reduce(Vec3::min) else {
             return Self::default();
         };
@@ -350,7 +367,7 @@ impl Cell {
             radius: (high - low).length() * 0.5,
             sizes: [
                 plants.iter().map(|p| p.size).fold(f32::MAX, f32::min),
-                plants.iter().map(|p| p.size).fold(0.0, f32::max),
+                plants.iter().map(|p| p.whole).fold(0.0, f32::max),
             ],
             plants: start..start + plants.len(),
         }
@@ -490,7 +507,7 @@ impl Shown {
         }
         let pixels = view.pixels(plant.center, plant.radius, plant.size) * settings.detail;
         let last = limits.len() - 1;
-        let mine = lod::limits_for(limits, plant.size, view.ease);
+        let mine = lod::limits_for(limits, [plant.size, plant.whole], view.ease);
         let shown = levels(pixels, settings.level, &mine[..limits.len()]);
         let shown = shown.into_iter().flatten();
         for (level, fade) in shown {
@@ -572,7 +589,13 @@ mod tests {
     #[test]
     fn cells_hold_every_plant_once() {
         let placements = crate::render::scatter(1000, [5.0, 80.0], crate::Seed(1));
-        let cells = Cells::new(&placements, &[[Vec3::ZERO, Vec3::ONE]; 3]);
+        let cells = Cells::new(
+            &placements,
+            &[Shape {
+                bounds: [Vec3::ZERO, Vec3::ONE],
+                part: 1.0,
+            }; 3],
+        );
         let total: usize = cells.squares.iter().map(|c| c.plants.len()).sum();
         assert_eq!(total, 1000);
         for cell in &cells.squares {

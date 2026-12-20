@@ -16,6 +16,7 @@ use canopy::Canopy;
 use glam::Vec3;
 
 use crate::grow::grow;
+use crate::land::Placement;
 use crate::math::{self, count, float, index};
 use crate::seed::Seed;
 use crate::skeleton::{Organ, OrganKind, Skeleton, Stem};
@@ -382,6 +383,55 @@ impl PlantMesh {
         })
     }
 
+    /// One mesh of `parts`, each a mesh standing at a placement, as for a clump of plants. Their
+    /// bounds make the bounds of the whole. Each part moves in the wind in its own phase.
+    #[must_use]
+    pub fn merge<'a>(parts: impl IntoIterator<Item = (&'a Self, &'a Placement)>) -> Self {
+        let mut merged = Self {
+            bounds: [Vec3::MAX, Vec3::MIN],
+            ..Self::default()
+        };
+        for (mesh, placement) in parts {
+            let (sin, cos) = math::sin_cos(placement.yaw);
+            // The turn of `turn_y` in `shaders/plant.wgsl`.
+            let turn = |v: Vec3| Vec3::new(cos * v.x + sin * v.z, v.y, cos * v.z - sin * v.x);
+            let place = |v: Vec3| turn(v) * placement.scale + placement.pos;
+            let phase = placement.seed.to_le_bytes()[1];
+            let start = merged.next();
+            merged.vertices.extend(mesh.vertices.iter().map(|v| {
+                let [nx, ny, nz, _] = v.normal.map(|n| f32::from(n) / 127.0);
+                let mut wind = v.wind;
+                wind[2] = wind[2].wrapping_add(phase);
+                Vertex {
+                    pos: place(Vec3::from(v.pos)).to_array(),
+                    normal: pack_normal(turn(Vec3::new(nx, ny, nz)), v.normal[3]),
+                    wind,
+                    ..*v
+                }
+            }));
+            merged
+                .indices
+                .extend(mesh.indices.iter().map(|i| start + i));
+            let [low, high] = mesh.bounds;
+            for corner in 0..8 {
+                let pick = |bit: u32, axis: usize| {
+                    if corner & bit == 0 {
+                        low[axis]
+                    } else {
+                        high[axis]
+                    }
+                };
+                let at = place(Vec3::new(pick(1, 0), pick(2, 1), pick(4, 2)));
+                merged.bounds = [merged.bounds[0].min(at), merged.bounds[1].max(at)];
+            }
+        }
+        if merged.bounds[0].cmpgt(merged.bounds[1]).any() {
+            merged.bounds = [Vec3::ZERO; 2];
+        }
+
+        merged
+    }
+
     /// Add the two triangles of a quad. `a` to `d` go around it.
     fn quad(&mut self, [a, b, c, d]: [u32; 4]) {
         self.indices.extend([a, b, c, a, c, d]);
@@ -411,6 +461,39 @@ const fn card(kind: OrganKind, detail: &Detail, total: u32) -> Grid {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn merged_parts_keep_their_triangles_within_the_bounds() {
+        let fern = PlantMesh::levels(&crate::species::fern(), Seed(2), None, Finish::Natural);
+        let at = |x: f32, yaw: f32, scale: f32| Placement {
+            pos: Vec3::new(x, 0.0, 0.5),
+            yaw,
+            scale,
+            seed: 7,
+        };
+        let placements = [at(0.0, 0.0, 1.0), at(1.5, 2.0, 0.7)];
+        let merged = PlantMesh::merge(placements.iter().map(|p| (&fern[1], p)));
+
+        assert_eq!(merged.triangles(), fern[1].triangles() * 2);
+        assert!(
+            merged
+                .indices
+                .iter()
+                .all(|&i| index(i) < merged.vertices.len())
+        );
+        // The first part stands unturned, half a metre along z.
+        for (a, b) in fern[1].vertices.iter().zip(&merged.vertices) {
+            assert_eq!(Vec3::from(a.pos) + Vec3::Z * 0.5, Vec3::from(b.pos));
+        }
+        let [low, high] = merged.bounds;
+        let first = fern[1].bounds.map(|b| b + Vec3::Z * 0.5);
+        assert!(low.cmple(first[0]).all() && high.cmpge(first[1]).all());
+        assert!(high.x > 1.5, "the second part is inside: {high}");
+        // Turned normals stay unit vectors.
+        let n = merged.vertices[fern[1].vertices.len()].normal;
+        let length = Vec3::new(n[0].into(), n[1].into(), n[2].into()).length() / 127.0;
+        assert!((length - 1.0).abs() < 0.03 || length < 0.01, "{length}");
+    }
 
     #[test]
     fn levels_get_coarser_and_stay_in_budget() {

@@ -74,6 +74,19 @@ pub trait Nursery {
     /// the land takes how far its plants are shown. [`largest`] is one way to measure it.
     fn add_stand(&mut self, species: &Species, variants: &[Seed]) -> (Self::Stand, f32);
 
+    /// Grow clumps of about `members` plants of `species`, one for each of `variants`, each placed
+    /// and drawn as one plant: see [`Stand::clump`]. Returns what [`Self::add_stand`] returns, for the
+    /// clumps. A renderer without clumps grows single plants, so the land has fewer of them.
+    fn add_clumps(
+        &mut self,
+        species: &Species,
+        variants: &[Seed],
+        members: u32,
+    ) -> (Self::Stand, f32) {
+        let _ = members;
+        self.add_stand(species, variants)
+    }
+
     /// Show the plants of `stand` up to `metres` away, fading out towards there.
     fn set_reach(&mut self, stand: Self::Stand, metres: f32);
 
@@ -140,6 +153,8 @@ enum Cover<S, L> {
         scale: [f32; 2],
         /// Where the glades of the biome are, for trees, which leave them open.
         glades: Option<Key>,
+        /// See [`Scatter::sink`].
+        sink: f32,
     },
     /// Grass of a biome.
     Lawn(L),
@@ -377,12 +392,17 @@ impl<S: Copy, L: Copy> Layer<S, L> {
             return None;
         }
         let variants: Vec<_> = (0..VARIANTS).map(|i| Seed(key.child(i).bits())).collect();
-        let (id, largest) = nursery.add_stand(&stand.species, &variants);
+        let members = stand.clump.clamp(1, 256);
+        let (id, largest) = if members > 1 {
+            nursery.add_clumps(&stand.species, &variants, members)
+        } else {
+            nursery.add_stand(&stand.species, &variants)
+        };
         let reach = reach.min(largest * REACH);
         nursery.set_reach(id, reach);
         let size = reach / SQUARES;
         // No closer than 10 cm, and at least one place per square.
-        let spacing = (100.0 / stand.density.sqrt()).clamp(0.1, size);
+        let spacing = (100.0 / (stand.density / float(members)).sqrt()).clamp(0.1, size);
         let [low, high] = stand.scale.map(|s| s.clamp(0.01, 100.0));
         let cover = Cover::Stand {
             id,
@@ -390,6 +410,8 @@ impl<S: Copy, L: Copy> Layer<S, L> {
             clumping: stand.clumping.clamp(0.0, 1.0),
             scale: [low.min(high), low.max(high)],
             glades: (largest >= TREE).then_some(glades),
+            // A clump stands on the lowest ground under it, so that none of it floats.
+            sink: if members > 1 { largest * 0.5 } else { 0.0 },
         };
 
         Some(Self::new((cover, biome), size, reach, key))
@@ -473,6 +495,7 @@ impl<S: Copy, L: Copy> Layer<S, L> {
                 clumping,
                 scale,
                 glades,
+                sink,
             } => {
                 let stand = Scatter {
                     low,
@@ -480,6 +503,7 @@ impl<S: Copy, L: Copy> Layer<S, L> {
                     clumping,
                     scale,
                     glades,
+                    sink,
                     biome: self.biome,
                     clumps: self.key,
                 };
@@ -513,6 +537,12 @@ struct Scatter {
     scale: [f32; 2],
     /// Where the glades of the biome are, if they stay free of these plants.
     glades: Option<Key>,
+    /// The radius in metres within which a plant stands on the lowest ground: for clumps, which
+    /// stand on one height. 0 for plants that stand where their foot is.
+    ///
+    /// shortcut: on a steep slope, the uphill side of a clump sinks into the ground; tilt clumps
+    /// with it if that shows.
+    sink: f32,
     /// The biome.
     biome: usize,
     /// Where the clumps are, the same for all squares.
@@ -557,8 +587,20 @@ impl Scatter {
             return None;
         }
 
+        let around = if self.sink > 0.0 {
+            [Vec2::X, Vec2::Y, Vec2::NEG_X, Vec2::NEG_Y].as_slice()
+        } else {
+            &[]
+        };
+        let height = around
+            .iter()
+            .map(|&d| at + d * self.sink)
+            .fold(ground(at.x, at.y).height, |h, p| {
+                h.min(ground(p.x, p.y).height)
+            });
+
         Some(Placement {
-            pos: Vec3::new(at.x, ground(at.x, at.y).height, at.y),
+            pos: Vec3::new(at.x, height, at.y),
             yaw: key.unit(Purpose::Roll) * math::TAU,
             scale: math::lerp(self.scale[0], self.scale[1], key.unit(Purpose::Length)),
             seed: key.bits(),
@@ -667,6 +709,7 @@ mod tests {
             clumping: 0.5,
             scale: [0.5, 1.5],
             glades: None,
+            sink: 0.0,
             biome: 1,
             clumps: key,
         };
@@ -697,6 +740,7 @@ mod tests {
                 clumping: 0.4,
                 scale: [0.8, 1.2],
                 glades: Some(key),
+                sink: 0.0,
                 biome: i % 2,
                 clumps: key,
             };

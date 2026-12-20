@@ -15,6 +15,16 @@ pub struct Stand {
     pub clumping: f32,
     /// The size of the smallest and the largest plants relative to the species'.
     pub scale: [f32; 2],
+    /// Plants that grow together in one clump, drawn as one, as ferns do in patches; 1 for plants
+    /// that stand alone. [`Self::density`] still counts plants.
+    #[cfg_attr(feature = "serde", serde(default = "alone"))]
+    pub clump: u32,
+}
+
+/// [`Stand::clump`] for plants that stand alone.
+#[cfg(feature = "serde")]
+const fn alone() -> u32 {
+    1
 }
 
 /// What grows in a kind of landscape.
@@ -38,6 +48,15 @@ const fn stand(species: Species, density: f32, clumping: f32) -> Stand {
         density,
         clumping,
         scale: [0.7, 1.25],
+        clump: 1,
+    }
+}
+
+/// A stand of ferns in patches of a dozen.
+fn ferns(density: f32) -> Stand {
+    Stand {
+        clump: 12,
+        ..stand(species::fern(), density, 0.8)
     }
 }
 
@@ -50,7 +69,7 @@ pub fn woodland() -> Biome {
             stand(species::oak(), 110.0, 0.4),
             stand(species::birch(), 90.0, 0.8),
             stand(species::hazel(), 90.0, 0.7),
-            stand(species::fern(), 900.0, 0.8),
+            ferns(2200.0),
             stand(species::fly_agaric(), 150.0, 0.9),
             stand(species::porcini(), 150.0, 0.9),
         ],
@@ -67,7 +86,7 @@ pub fn taiga() -> Biome {
         stands: vec![
             stand(species::spruce(), 330.0, 0.5),
             stand(species::birch(), 25.0, 0.9),
-            stand(species::fern(), 500.0, 0.8),
+            ferns(1300.0),
             stand(species::porcini(), 150.0, 0.9),
             stand(species::chanterelle(), 250.0, 0.9),
         ],
@@ -101,7 +120,7 @@ pub fn wetland() -> Biome {
         stands: vec![
             stand(species::willow(), 22.0, 0.7),
             stand(species::hazel(), 30.0, 0.8),
-            stand(species::fern(), 500.0, 0.8),
+            ferns(1300.0),
         ],
         grass: Some(species::reed()),
         floor: Floor::Mud,

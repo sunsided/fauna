@@ -389,7 +389,7 @@ impl Stage {
         ];
         for (i, (species, n)) in (0..).zip(blooming) {
             let seed = Seed(request.seed.wrapping_add(i * 100));
-            self.scatter(gfx, &species, n, [0.4, 9.0], seed);
+            self.scatter(gfx, &species, (n, 1), [0.4, 9.0], seed);
         }
         let grass = match request.species.habit {
             Habit::Grass(_) => &request.species,
@@ -402,16 +402,17 @@ impl Stage {
 
     /// Many trees.
     fn show_forest(&mut self, gfx: &Graphics, request: &Request) {
+        // Ferns grow in patches.
         let growing = [
-            (species::oak(), 2500),
-            (species::birch(), 3000),
-            (species::spruce(), 3500),
-            (species::hazel(), 1000),
-            (species::fern(), 3000),
+            (species::oak(), 2500, 1),
+            (species::birch(), 3000, 1),
+            (species::spruce(), 3500, 1),
+            (species::hazel(), 1000, 1),
+            (species::fern(), 3000, 14),
         ];
-        for (i, (species, n)) in (0..).zip(growing) {
+        for (i, (species, n, clump)) in (0..).zip(growing) {
             let seed = Seed(request.seed.wrapping_add(i * 100));
-            self.scatter(gfx, &species, n, [21.0, 260.0], seed);
+            self.scatter(gfx, &species, (n, clump), [21.0, 260.0], seed);
         }
         self.sow(gfx, &species::lawn(), Seed(request.seed), 120.0);
         self.center = Vec3::Y * 4.0;
@@ -482,11 +483,23 @@ impl Stage {
         landscape.update(&mut self.plants, eye, &spot) && has_ground
     }
 
-    /// Place `n` plants of a species in a ring.
-    fn scatter(&mut self, gfx: &Graphics, species: &Species, n: u32, ring: [f32; 2], seed: Seed) {
+    /// Place `n` plants of a species in a ring, in clumps of `clump`.
+    fn scatter(
+        &mut self,
+        gfx: &Graphics,
+        species: &Species,
+        (n, clump): (u32, u32),
+        ring: [f32; 2],
+        seed: Seed,
+    ) {
         let variants = [0, 1, 2, 3].map(|i| Seed(seed.0.wrapping_add(i)));
-        let id = self.plants.add_species(gfx, species, &variants);
-        self.plants.place(id, &scatter(n, ring, seed));
+        let id = if clump > 1 {
+            self.plants.add_clumps(gfx, species, &variants, clump)
+        } else {
+            self.plants.add_species(gfx, species, &variants)
+        };
+        self.plants
+            .place(id, &scatter(n / clump.max(1), ring, seed));
     }
 
     /// The areas of the sun's shadow maps: the first, and the outer ones.

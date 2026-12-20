@@ -78,6 +78,17 @@ impl Nursery for Sowing<'_> {
         (id, self.plants.largest(id))
     }
 
+    fn add_clumps(
+        &mut self,
+        species: &Species,
+        variants: &[Seed],
+        members: u32,
+    ) -> (SpeciesId, f32) {
+        let id = self.plants.add_clumps(self.gfx, species, variants, members);
+
+        (id, self.plants.largest(id))
+    }
+
     fn set_reach(&mut self, stand: SpeciesId, metres: f32) {
         self.plants.set_reach(stand, metres);
     }

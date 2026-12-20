@@ -29,6 +29,7 @@ use bytemuck::{Pod, Zeroable};
 use game_toolkit::prelude::{CustomPass, Graphics, ShadowCast, TextureId, wgpu};
 use glam::Vec3;
 
+use crate::clump;
 use crate::math::{self, count, index};
 use crate::mesh::{Finish, LEVELS, PlantMesh};
 use crate::seed::{Key, Purpose, Seed};
@@ -37,7 +38,7 @@ use crate::surface::Host;
 pub use atmosphere::{Atmosphere, Clouds};
 use batch::Batch;
 use canopy::{Canopy, Crown};
-use cull::{Blend, Cells, View};
+use cull::{Blend, Cells, Shape, View};
 #[cfg(all(feature = "dlss", not(target_arch = "wasm32")))]
 pub use dlaa::{Dlaa, config as dlaa_config};
 pub use floor::{floor_material, floor_vertex};
@@ -257,6 +258,8 @@ struct Variant {
     impostor: Option<wgpu::BindGroup>,
     /// The box around it.
     bounds: [Vec3; 2],
+    /// The height of the plants it is made of: its own, or for a clump, that of its largest member.
+    part: f32,
     /// Its crown as the sky sees it, if it hides any sky.
     crown: Option<Crown>,
 }
@@ -409,7 +412,48 @@ impl Plants {
             .iter()
             .map(|&seed| PlantMesh::levels(species, seed, None, self.finish));
 
-        self.add_group(gfx, species, &grown.collect::<Vec<_>>())
+        self.add_group(gfx, species, &grown.collect::<Vec<_>>(), None)
+    }
+
+    /// Grow clumps of about `members` plants of `species`, one for each of `variants`, to be placed
+    /// with [`Self::place`] like single plants. A clump is one instance with its own levels of
+    /// detail, and from afar one impostor, however many plants it has: for ferns, herbs and
+    /// flowers that grow in patches.
+    pub fn add_clumps(
+        &mut self,
+        gfx: &Graphics,
+        species: &Species,
+        variants: &[Seed],
+        members: u32,
+    ) -> SpeciesId {
+        let plants: Vec<_> = variants
+            .iter()
+            .map(|&seed| PlantMesh::levels(species, seed, None, self.finish))
+            .collect();
+        let extent = |plant: &[PlantMesh; LEVELS], axes: fn(Vec3) -> f32| {
+            let [low, high] = plant[0].bounds;
+            axes(high - low)
+        };
+        let width = plants
+            .iter()
+            .map(|p| extent(p, |d| d.x.max(d.z)))
+            .fold(0.0, f32::max);
+        let height = plants.iter().map(|p| extent(p, Vec3::max_element));
+        let part = height.fold(0.0, f32::max);
+        let clumps: Vec<_> = variants
+            .iter()
+            .map(|&seed| {
+                let all = clump::members(Key::new(seed).child(1), members, width);
+                std::array::from_fn(|level| {
+                    let parts = all
+                        .iter()
+                        .map(|p| (&plants[variant_of(p, plants.len())][level], p));
+                    PlantMesh::merge(parts)
+                })
+            })
+            .collect();
+
+        self.add_group(gfx, species, &clumps, Some(part))
     }
 
     /// Grow a climber or moss on `host` and place it there.
@@ -421,7 +465,7 @@ impl Plants {
         host: &Host<'_>,
     ) -> SpeciesId {
         let levels = PlantMesh::levels(species, seed, Some(host), self.finish);
-        let id = self.add_group(gfx, species, &[levels]);
+        let id = self.add_group(gfx, species, &[levels], None);
         self.place(
             id,
             &[Placement {
@@ -435,12 +479,14 @@ impl Plants {
         id
     }
 
-    /// Add a group of grown plants, without placing any.
+    /// Add a group of grown plants, without placing any. For clumps, `part` is the height of their
+    /// largest member.
     fn add_group(
         &mut self,
         gfx: &Graphics,
         species: &Species,
         grown: &[[PlantMesh; LEVELS]],
+        part: Option<f32>,
     ) -> SpeciesId {
         let look = self.looks.add(gfx, species, self.finish);
         let has_impostor = matches!(
@@ -464,6 +510,10 @@ impl Plants {
                     impostor: has_impostor.then(bake),
                     levels,
                     bounds: meshes[0].bounds,
+                    part: part.unwrap_or_else(|| {
+                        let [low, high] = meshes[0].bounds;
+                        (high - low).max_element()
+                    }),
                     crown: Crown::new(&meshes[0]),
                 }
             })
@@ -494,8 +544,15 @@ impl Plants {
         let Some(group) = self.groups.get_mut(id.0).filter(|g| !g.variants.is_empty()) else {
             return;
         };
-        let bounds: Vec<_> = group.variants.iter().map(|v| v.bounds).collect();
-        let cells = Cells::new(placements, &bounds);
+        let shapes: Vec<_> = group
+            .variants
+            .iter()
+            .map(|v| Shape {
+                bounds: v.bounds,
+                part: v.part,
+            })
+            .collect();
+        let cells = Cells::new(placements, &shapes);
         self.canopy.touch();
         if cells.bounds().is_some() {
             group.patches.insert(patch, cells);

@@ -67,7 +67,7 @@ fn plant(species: &Species, seed: Seed) -> u64 {
 
 #[test]
 fn seeds_give_the_same_plants() {
-    assert_eq!(GENERATION_VERSION, 2);
+    assert_eq!(GENERATION_VERSION, 3);
     let found: Vec<_> = Species::presets()
         .into_iter()
         .filter(|s| !matches!(s.habit, Habit::Grass(_)))
@@ -211,5 +211,5 @@ fn lands_are_the_same() {
     assert!(land.update(&mut ledger, Vec3::new(10.0, 2.0, -5.0), &ground));
     let words: Vec<u32> = ledger.words.into_values().flatten().collect();
     let found = (words.len(), ledger.lawns, hash(words.into_iter()));
-    assert_eq!(found, (67_188, 374, 0x3c62_fe39_34c4_01ea));
+    assert_eq!(found, (58_074, 374, 0x0b2d_72f4_0195_3f77));
 }
