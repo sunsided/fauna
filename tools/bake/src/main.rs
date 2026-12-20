@@ -20,14 +20,13 @@ use seamsmith::{Image, Texture};
 const SIZE: usize = 512;
 
 /// The name of each baked texture, and the colour file of its set under seamsmith's `examples`.
-const SETS: [(&str, &str); 7] = [
+const SETS: [(&str, &str); 6] = [
     ("oak_bark", "forest/mossy-oak/bark_brown_02_diff_1k.jpg"),
     ("pine_bark", "forest/pine-trunk/pine_bark_diff_1k.jpg"),
     (
         "forest_leaves",
         "forest/pine-needles/forest_leaves_04_diff_1k.jpg",
     ),
-    ("rocky_trail", "forest/forest-trail/rocky_trail_diff_1k.jpg"),
     (
         "mud_leaves",
         "forest/muddy-leaves/brown_mud_leaves_01_diff_1k.jpg",
