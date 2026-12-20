@@ -1270,6 +1270,7 @@ dependencies = [
  "libm",
  "log",
  "pollster",
+ "rayon",
  "serde",
  "serde_json",
  "uuid",

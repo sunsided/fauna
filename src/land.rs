@@ -162,6 +162,29 @@ enum Cover<S, L> {
     Hills,
 }
 
+/// What covering a square takes: see [`Layer::plan`].
+enum Plan {
+    /// The plants of a stand.
+    Plants(Vec<Placement>),
+    /// Grass, which the garden sows itself.
+    Lawn,
+    /// The heights of hills.
+    Hill(Hill),
+}
+
+/// `work` for each of `items`, on all cores where there are threads, in their order.
+fn each<T: Sync, R: Send>(items: &[T], work: impl Fn(&T) -> R + Sync + Send) -> Vec<R> {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        use rayon::prelude::*;
+        items.par_iter().map(work).collect()
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        items.iter().map(work).collect()
+    }
+}
+
 /// One kind of cover, in squares around the camera.
 struct Layer<S, L> {
     /// What it is.
@@ -210,13 +233,18 @@ impl<S: Copy, L: Copy> Land<S, L> {
     }
 
     /// Add and remove plants for a camera at `eye`, the nearest first. Call it once per frame,
-    /// before drawing. Returns whether everything up to the reach is there.
+    /// before drawing. Returns whether everything up to the reach is there. Where plants grow is
+    /// worked out on all cores, except on wasm; so `ground` is called from several threads.
     pub fn update<G: Garden<Stand = S, Lawn = L>>(
         &mut self,
         plants: &mut G,
         eye: Vec3,
-        ground: &dyn Fn(f32, f32) -> Spot,
-    ) -> bool {
+        ground: &(dyn Fn(f32, f32) -> Spot + Sync),
+    ) -> bool
+    where
+        S: Sync,
+        L: Sync,
+    {
         let eye = Vec2::new(eye.x, eye.z);
         if !eye.is_finite() {
             return false;
@@ -229,6 +257,7 @@ impl<S: Copy, L: Copy> Land<S, L> {
 
         // The nearest square of any layer first, so that no layer waits for the others.
         let mut left = self.budget;
+        let mut chosen = Vec::new();
         while left > 0
             && let Some((i, layer)) = self
                 .layers
@@ -239,8 +268,13 @@ impl<S: Copy, L: Copy> Land<S, L> {
             && let Some((_, square)) = layer.missing.pop_front()
         {
             left = left.saturating_sub(layer.cost());
-            layer.fill(plants, square, ground);
+            chosen.push((i, square));
             hills_changed |= i == 0;
+        }
+        let layers = &self.layers;
+        let planned = each(&chosen, |&(i, square)| layers[i].plan(square, ground));
+        for (&(i, square), plan) in chosen.iter().zip(planned) {
+            self.layers[i].fill(plants, (square, plan), ground);
         }
         let is_done = self.layers.iter().all(|layer| layer.missing.is_empty());
         if hills_changed {
@@ -479,23 +513,19 @@ impl<S: Copy, L: Copy> Layer<S, L> {
         true
     }
 
-    /// Cover a square.
-    fn fill<G: Garden<Stand = S, Lawn = L>>(
-        &mut self,
-        plants: &mut G,
-        square: [i32; 2],
-        ground: &dyn Fn(f32, f32) -> Spot,
-    ) {
+    /// What covering a square takes, worked out without the garden: the placements of a stand, or
+    /// the heights of hills. Any thread can do it.
+    fn plan(&self, square: [i32; 2], ground: &(dyn Fn(f32, f32) -> Spot + Sync)) -> Plan {
         let low = corner(square) * self.size;
         let key = self.key.child(bits(square[0])).child(bits(square[1]));
-        let hill = match self.cover {
+        match self.cover {
             Cover::Stand {
-                id,
                 spacing,
                 clumping,
                 scale,
                 glades,
                 sink,
+                ..
             } => {
                 let stand = Scatter {
                     low,
@@ -507,19 +537,32 @@ impl<S: Copy, L: Copy> Layer<S, L> {
                     biome: self.biome,
                     clumps: self.key,
                 };
-                plants.place(
-                    id,
-                    square,
-                    &stand.placements(round(self.size / spacing, 4096), key, ground),
-                );
+                Plan::Plants(stand.placements(round(self.size / spacing, 4096), key, ground))
+            }
+            Cover::Lawn(_) => Plan::Lawn,
+            Cover::Hills => Plan::Hill(hill(low, ground)),
+        }
+    }
+
+    /// Cover a square as `plan` says.
+    fn fill<G: Garden<Stand = S, Lawn = L>>(
+        &mut self,
+        plants: &mut G,
+        (square, plan): ([i32; 2], Plan),
+        ground: &dyn Fn(f32, f32) -> Spot,
+    ) {
+        let hill = match (self.cover, plan) {
+            (Cover::Stand { id, .. }, Plan::Plants(placements)) => {
+                plants.place(id, square, &placements);
                 None
             }
-            Cover::Lawn(id) => {
+            (Cover::Lawn(id), _) => {
                 let grows = |x: f32, z: f32| covers(Vec2::new(x, z), self.biome, self.key, ground);
                 plants.sow(id, square, &|x, z| ground(x, z).height, &grows);
                 None
             }
-            Cover::Hills => Some(hill(low, ground)),
+            (_, Plan::Hill(hill)) => Some(hill),
+            (_, Plan::Plants(_) | Plan::Lawn) => None,
         };
         self.filled.insert(square, hill);
     }
@@ -551,12 +594,21 @@ struct Scatter {
 
 impl Scatter {
     /// The plants at `n` by `n` places.
-    fn placements(&self, n: u32, key: Key, ground: &dyn Fn(f32, f32) -> Spot) -> Vec<Placement> {
-        let places = (0..n).flat_map(|z| (0..n).map(move |x| (x, z)));
+    /// The rows are worked out on all cores, except on wasm.
+    fn placements(
+        &self,
+        n: u32,
+        key: Key,
+        ground: &(dyn Fn(f32, f32) -> Spot + Sync),
+    ) -> Vec<Placement> {
+        let rows: Vec<u32> = (0..n).collect();
+        let row = |&z: &u32| -> Vec<Placement> {
+            (0..n)
+                .filter_map(|x| self.placement([x, z], key.child(z * n + x), ground))
+                .collect()
+        };
 
-        places
-            .filter_map(|(x, z)| self.placement([x, z], key.child(z * n + x), ground))
-            .collect()
+        each(&rows, row).concat()
     }
 
     /// The plant at one place, if any grows there.
