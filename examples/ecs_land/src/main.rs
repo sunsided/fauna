@@ -397,6 +397,7 @@ fn light(gfx: &mut Graphics, eye: Vec3, ahead: Vec3, lamp: Vec3) {
         sky: None,
         environment: None,
         probes: None,
+        occlusion: None,
         fog: Some(Fog {
             color: Color::rgb(r, g, b),
             density: 0.0011,

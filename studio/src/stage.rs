@@ -593,6 +593,7 @@ impl Stage {
             sky: None,
             environment: None,
             probes: None,
+            occlusion: None,
             fog: Some(Fog {
                 color: Color::rgb(r, g, b),
                 density,
