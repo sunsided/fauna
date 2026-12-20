@@ -46,4 +46,4 @@ pub use skeleton::{Organ, OrganKind, Skeleton, Stem, StemPoint};
 pub use sky::{Daylight, Light};
 pub use species::Species;
 pub use surface::{Hit, Host, Surface};
-pub use texture::Textures;
+pub use texture::{Photo, Textures};

@@ -1,5 +1,7 @@
 //! Textures and settings of species on the GPU.
 
+use std::sync::LazyLock;
+
 use bytemuck::{Pod, Zeroable};
 use game_toolkit::prelude::{Graphics, wgpu};
 use glam::Vec3;
@@ -8,7 +10,7 @@ use super::Settings;
 use crate::math::count;
 use crate::mesh::Finish;
 use crate::species::{BarkKind, Habit, Rgb, Species};
-use crate::texture::Textures;
+use crate::texture::{Photo, Textures};
 
 /// The most looks to keep. The oldest unused one goes first.
 const MAX_LOOKS: usize = 48;
@@ -257,9 +259,42 @@ fn same_paint(a: &Species, b: &Species) -> bool {
         && std::mem::discriminant(&a.habit) == std::mem::discriminant(&b.habit)
 }
 
+/// The photo of bark that stands in for the painted `kind`, if there is one: from
+/// `assets/textures`, baked by `tools/bake`.
+fn bark_photo(kind: BarkKind) -> Option<&'static Photo> {
+    static OAK: LazyLock<Photo> =
+        LazyLock::new(|| decode(include_bytes!("../../assets/textures/oak_bark.png")));
+    static PINE: LazyLock<Photo> =
+        LazyLock::new(|| decode(include_bytes!("../../assets/textures/pine_bark.png")));
+
+    match kind {
+        BarkKind::Furrowed => Some(&OAK),
+        BarkKind::Scaly => Some(&PINE),
+        BarkKind::Papery | BarkKind::Ringed | BarkKind::Smooth | BarkKind::Spiny => None,
+    }
+}
+
+/// The square `png` from `assets/textures`.
+fn decode(png: &[u8]) -> Photo {
+    let image = image::load_from_memory_with_format(png, image::ImageFormat::Png)
+        .expect("the baked textures are PNGs")
+        .into_rgba8();
+    debug_assert_eq!(
+        image.width(),
+        image.height(),
+        "the baked textures are square"
+    );
+
+    Photo {
+        size: image.width(),
+        texels: image.pixels().map(|texel| texel.0).collect(),
+    }
+}
+
 /// Paint and upload the textures of `species`.
 fn paint(gfx: &Graphics, species: &Species, finish: Finish) -> [wgpu::TextureView; 2] {
-    let textures = Textures::paint(species, finish);
+    let photo = bark_photo(species.bark.kind).filter(|_| finish == Finish::Natural);
+    let textures = Textures::paint_with_bark(species, finish, photo);
     let upload = |levels: &[Vec<u8>], format| {
         let texture = gfx.device().create_texture(&wgpu::TextureDescriptor {
             label: Some("fauna.texture"),

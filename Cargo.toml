@@ -1,5 +1,5 @@
 [workspace]
-members = ["studio", "examples/ecs_land"]
+members = ["studio", "examples/ecs_land", "tools/bake"]
 resolver = "3"
 
 [workspace.package]
@@ -44,7 +44,7 @@ publish = false
 [features]
 default = ["toolkit"]
 ## The renderer for game-toolkit. Without it the crate only generates meshes and textures.
-toolkit = ["dep:game-toolkit"]
+toolkit = ["dep:game-toolkit", "dep:image"]
 ## `Serialize` and `Deserialize` for species.
 serde = ["dep:serde"]
 ## DLAA, NVIDIA's DLSS at the scene's own resolution, on desktop Vulkan. Building needs the DLSS
@@ -55,6 +55,8 @@ dlss = ["toolkit", "dep:dlss_wgpu", "dep:log", "dep:pollster", "dep:uuid"]
 bytemuck = { version = "1.25", features = ["derive"] }
 game-toolkit = { workspace = true, optional = true }
 glam = { workspace = true }
+# Decodes the photos of bark; game-toolkit builds it with PNG already.
+image = { version = "0.25", default-features = false, features = ["png"], optional = true }
 libm = "0.2"
 serde = { version = "1", features = ["derive"], optional = true }
 

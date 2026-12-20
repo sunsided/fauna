@@ -1,0 +1,16 @@
+[package]
+name = "fauna-bake"
+version = "0.1.0"
+description = "Bakes the photo textures of fauna's bark and floors from seamsmith's example sets."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+seamsmith = "0.1"
+
+[lints]
+workspace = true
