@@ -10,18 +10,8 @@ authors = ["Markus Mayer"]
 repository = "https://github.com/sunsided/fauna"
 
 [workspace.dependencies]
-game-toolkit = { version = "0.20", default-features = false }
+game-toolkit = { version = "0.20.1", default-features = false }
 glam = "0.34"
-
-# Material textures (#217), offscreen runs (#218) and the mesh batching fix (#219) are on game-toolkit's main, not released yet. Drop this once a release has them.
-[patch.crates-io]
-game-toolkit = { git = "https://github.com/sunsided/game-toolkit", rev = "870c50d280407a4bb67d39c2fdbae4a4713f00e4" }
-game-toolkit-assets = { git = "https://github.com/sunsided/game-toolkit", rev = "870c50d280407a4bb67d39c2fdbae4a4713f00e4" }
-game-toolkit-core = { git = "https://github.com/sunsided/game-toolkit", rev = "870c50d280407a4bb67d39c2fdbae4a4713f00e4" }
-game-toolkit-ecs = { git = "https://github.com/sunsided/game-toolkit", rev = "870c50d280407a4bb67d39c2fdbae4a4713f00e4" }
-game-toolkit-gfx = { git = "https://github.com/sunsided/game-toolkit", rev = "870c50d280407a4bb67d39c2fdbae4a4713f00e4" }
-game-toolkit-input = { git = "https://github.com/sunsided/game-toolkit", rev = "870c50d280407a4bb67d39c2fdbae4a4713f00e4" }
-game-toolkit-ui = { git = "https://github.com/sunsided/game-toolkit", rev = "870c50d280407a4bb67d39c2fdbae4a4713f00e4" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

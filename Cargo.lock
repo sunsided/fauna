@@ -1559,8 +1559,9 @@ dependencies = [
 
 [[package]]
 name = "game-toolkit"
-version = "0.20.0"
-source = "git+https://github.com/sunsided/game-toolkit?rev=870c50d280407a4bb67d39c2fdbae4a4713f00e4#870c50d280407a4bb67d39c2fdbae4a4713f00e4"
+version = "0.20.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8d8500d2b7d7839371aca2f7a06ecef46caadf019563a32b69130a03f5ca4053"
 dependencies = [
  "anyhow",
  "game-toolkit-assets",
@@ -1574,8 +1575,9 @@ dependencies = [
 
 [[package]]
 name = "game-toolkit-assets"
-version = "0.20.0"
-source = "git+https://github.com/sunsided/game-toolkit?rev=870c50d280407a4bb67d39c2fdbae4a4713f00e4#870c50d280407a4bb67d39c2fdbae4a4713f00e4"
+version = "0.20.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f8048f5123e136d0ebd7ad402699c47f1439ecaec3b50c8f35c492a832c68d9a"
 dependencies = [
  "anyhow",
  "js-sys",
@@ -1588,8 +1590,9 @@ dependencies = [
 
 [[package]]
 name = "game-toolkit-core"
-version = "0.20.0"
-source = "git+https://github.com/sunsided/game-toolkit?rev=870c50d280407a4bb67d39c2fdbae4a4713f00e4#870c50d280407a4bb67d39c2fdbae4a4713f00e4"
+version = "0.20.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1ebd492025c5098aa1bb559434a8906537ec8dc84fad908f297cd074bc97b5e0"
 dependencies = [
  "anyhow",
  "game-toolkit-assets",
@@ -1608,16 +1611,18 @@ dependencies = [
 
 [[package]]
 name = "game-toolkit-ecs"
-version = "0.20.0"
-source = "git+https://github.com/sunsided/game-toolkit?rev=870c50d280407a4bb67d39c2fdbae4a4713f00e4#870c50d280407a4bb67d39c2fdbae4a4713f00e4"
+version = "0.20.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "011be2754baa67e5993daf8913c0627233cf452eeceb99d2cea2a7abc198ff8f"
 dependencies = [
  "sillyecs",
 ]
 
 [[package]]
 name = "game-toolkit-gfx"
-version = "0.20.0"
-source = "git+https://github.com/sunsided/game-toolkit?rev=870c50d280407a4bb67d39c2fdbae4a4713f00e4#870c50d280407a4bb67d39c2fdbae4a4713f00e4"
+version = "0.20.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9631a98db1f0691658f8e3ff370d0a67d1f9951609e370f0d5943356a228014b"
 dependencies = [
  "accesskit",
  "accesskit_winit",
@@ -1635,8 +1640,9 @@ dependencies = [
 
 [[package]]
 name = "game-toolkit-input"
-version = "0.20.0"
-source = "git+https://github.com/sunsided/game-toolkit?rev=870c50d280407a4bb67d39c2fdbae4a4713f00e4#870c50d280407a4bb67d39c2fdbae4a4713f00e4"
+version = "0.20.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "abedfe5e99830c1eda278d2caada9e5de243adbbcb200a70e9d0864954998250"
 dependencies = [
  "log",
  "winit",
@@ -1644,8 +1650,9 @@ dependencies = [
 
 [[package]]
 name = "game-toolkit-ui"
-version = "0.20.0"
-source = "git+https://github.com/sunsided/game-toolkit?rev=870c50d280407a4bb67d39c2fdbae4a4713f00e4#870c50d280407a4bb67d39c2fdbae4a4713f00e4"
+version = "0.20.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "53099fbbd51228d13e301ffd7745b4730efce5c1375d3067427539ef954bf70d"
 dependencies = [
  "anyhow",
  "egui",
