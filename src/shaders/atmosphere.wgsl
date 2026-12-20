@@ -14,8 +14,12 @@ struct Atmosphere {
     // How dense the fog is per metre; the height of the mist's base; how fast the mist thins
     // with height, in metres; how dense the mist is at its base.
     fog: vec4<f32>,
-    // xy: the sun on the screen, in clip space. z: how strong its shafts of light are.
+    // xy: the lamp of the shafts of light on the screen, in clip space. z: how strong they are.
     shafts: vec4<f32>,
+    // xyz: towards that lamp, the sun or the moon, whichever is brighter.
+    shaft_lamp: vec4<f32>,
+    // rgb: the light of that lamp on the ground.
+    shaft_light: vec4<f32>,
     // xyz: towards the moon. w: the cosine of its radius on the sky.
     moon: vec4<f32>,
     // rgb: the light of the moon's face where the sun lights it.
@@ -508,17 +512,21 @@ fn fs_fog(in: FullOut) -> @location(0) vec4<f32> {
         let shadow = cloud_shadow(unproject(in.ndc, d));
         color = vec4<f32>(color.rgb * (1.0 - shadow * air.lamp.w), color.a);
     }
-    if air.shafts.z > 0.0 && !is_sky(d) {
-        // Mostly forwards, towards the sun; the air scatters more where there is more of it.
-        let towards = max(dot(look, air.sun.xyz), 0.0);
-        let phase = 0.02 + pow(towards, 12.0);
-        let air_between = 0.08 + amount;
-        let light = air.disc.rgb / 14.0 * air.shafts.z * phase * air_between * exposure();
-        color = vec4<f32>(color.rgb + light * shafts(at, in.ndc), color.a);
-    }
     // Far away, things fade into the sky behind them. On the edge of the sky, where some of a
     // pixel is sky, that sky holds clouds.
     var behind = haze(look);
+    if air.shafts.z > 0.0 && !is_sky(d) {
+        // Mostly forwards, towards the lamp; the air scatters more where there is more of it.
+        let towards = max(dot(look, air.shaft_lamp.xyz), 0.0);
+        let open = shafts(at, in.ndc);
+        let phase = 0.02 + pow(towards, 12.0);
+        let air_between = 0.08 + amount;
+        let light = air.shaft_light.rgb / 70.0 * air.shafts.z * phase * air_between * exposure();
+        color = vec4<f32>(color.rgb + light * open, color.a);
+        // The haze glows around the lamp with light that crowns and hills keep from the air
+        // behind them: dark shafts in their shadow, bright ones through the gaps.
+        behind *= 1.0 - air.shafts.z * pow(towards, 2.0) * (1.0 - open);
+    }
     if is_sky(d) {
         let cloud = cloud_at(in.ndc, look);
         behind = mix(behind, sky(look) * cloud.through + cloud.light * exposure(), cloud.shown);

@@ -32,7 +32,7 @@ const DISC: f32 = 0.012;
 /// The moon's radius on the sky, in radians: larger than the real one, like the sun's.
 const MOON_DISC: f32 = 0.016;
 /// How strong shafts of sunlight are, through gaps in leaves and in the fog.
-const SHAFTS: f32 = 0.12;
+const SHAFTS: f32 = 0.85;
 /// How far the eye adapts to the dark: light `b` times as bright as at [`DUSK`] looks `b` to
 /// the power of 1 minus this.
 const ADAPTATION: f32 = 0.5;
@@ -80,8 +80,12 @@ struct Uniform {
     disc: [f32; 4],
     /// Fog density, the mist's base, how fast it thins and its density.
     fog: [f32; 4],
-    /// Where the sun is on the screen, and how strong its shafts of light are there.
+    /// Where the lamp of the shafts of light is on the screen, and how strong they are there.
     shafts: [f32; 4],
+    /// Towards that lamp, the sun or the moon, whichever is brighter.
+    shaft_lamp: [f32; 4],
+    /// The light of that lamp on the ground.
+    shaft_light: [f32; 4],
     /// Towards the moon, and the cosine of its radius on the sky.
     moon: [f32; 4],
     /// The light of the moon's face where the sun lights it.
@@ -118,6 +122,9 @@ struct Summary {
     sky_light: Vec3,
     /// Towards the light of the clouds, and that light.
     cloud_lamp: (Vec3, Vec3),
+    /// Towards the sun or the moon, whichever is brighter on the ground, and its light there:
+    /// what shines in shafts.
+    shaft_lamp: (Vec3, Vec3),
     /// How much the eye brightens everything, adapted to the dark.
     exposure: f32,
     /// How blind to colour the eye is in this light, from 0 by day to 1 by the moon.
@@ -140,6 +147,12 @@ impl Summary {
             (daylight.sun, sun)
         };
         // Roughly how much of the light on the ground comes from the lamp and from the sky.
+        let [sun_light, moon_light] = [daylight.sun_light(), daylight.moon_light()];
+        let shaft_lamp = if brightness(moon_light) > brightness(sun_light) {
+            (daylight.moon, moon_light)
+        } else {
+            (daylight.sun, sun_light)
+        };
         let direct = 0.55 * brightness(light.sun) * (lamp.y / 0.866).clamp(0.0, 1.0);
         let ambient = 0.45 * brightness(light.sky);
         let level = ((direct + ambient) / DUSK).clamp(1e-6, 1.0);
@@ -147,11 +160,12 @@ impl Summary {
         Self {
             daylight,
             horizon: daylight.horizon(),
-            sun_light: daylight.sun_light(),
+            sun_light,
             moon_face: daylight.moon_face(),
             light,
             sky_light: daylight.sky_light(),
             cloud_lamp,
+            shaft_lamp,
             exposure: math::powf(level, -ADAPTATION).min(NIGHT_EXPOSURE),
             colorless: 1.0 - math::smoothstep(0.016, 0.4, level),
             shadow: direct / (direct + ambient).max(1e-6),
@@ -299,6 +313,7 @@ impl Atmosphere {
             camera.view_proj()
         };
         let sun = daylight.sun.normalize_or(Vec3::Y);
+        let shaft_lamp = summary.shaft_lamp.0.normalize_or(Vec3::Y);
         let mist = fog.height.map_or([0.0, 1.0, 0.0], |h| {
             [h.base, h.falloff.max(1e-4), h.density]
         });
@@ -314,7 +329,14 @@ impl Atmosphere {
             sun: row(sun, math::cos(DISC)),
             disc: row(summary.sun_light, f32::from(u8::from(has_depth))),
             fog: [fog.density, mist[0], mist[1], mist[2]],
-            shafts: shafts(&view_proj, Vec3::from(camera.eye), sun, 1.0 - self.overcast),
+            shafts: shafts(
+                &view_proj,
+                Vec3::from(camera.eye),
+                shaft_lamp,
+                1.0 - self.overcast,
+            ),
+            shaft_lamp: row(shaft_lamp, 0.0),
+            shaft_light: row(summary.shaft_lamp.1, 0.0),
             moon: row(daylight.moon.normalize_or(Vec3::Y), math::cos(MOON_DISC)),
             moon_face: row(summary.moon_face, 0.0),
             lamp: row(daylight.lamp(), summary.shadow * (1.0 - self.overcast)),
@@ -746,9 +768,9 @@ pub(super) fn full_screen(
     })
 }
 
-/// Where the sun in direction `sun` is on the screen of `view_proj` from `eye`, and how strong its
-/// shafts of light are, at most `strength`: none when it is behind the camera or far off the
-/// screen.
+/// Where a lamp (the sun or the moon) in direction `sun` is on the screen of `view_proj` from
+/// `eye`, and how strong its shafts of light are, at most `strength`: none when it is behind the
+/// camera, below the horizon or far off the screen.
 fn shafts(view_proj: &[[f32; 4]; 4], eye: Vec3, sun: Vec3, strength: f32) -> [f32; 4] {
     let far = eye + sun * 1000.0;
     let m = view_proj;
