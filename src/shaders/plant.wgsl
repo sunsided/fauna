@@ -117,10 +117,19 @@ struct Surface {
 // How deep the furrows of bark look, in metres.
 const FURROWS: f32 = 0.004;
 
+// The mip level of the plant textures for a pixel whose uv changes by `ddx` and `ddy` across it:
+// between the long and the short side of its footprint. An explicit level is much cheaper than
+// explicit gradients, though not anisotropic; gradients are needed as the bark samples in branches.
+fn mip_level(ddx: vec2<f32>, ddy: vec2<f32>) -> f32 {
+    let texels = vec2<f32>(textureDimensions(plant_color));
+    let footprint = sqrt(length(ddx * texels) * length(ddy * texels));
+    return max(log2(max(footprint, 1e-6)), 0.0);
+}
+
 // `uv` moved to where the eye meets the bark's height map, so that furrows look deep: parallax
 // mapping with offset limiting (Kaneko et al. 2001, Welsh 2004), in two steps. The surface
 // directions come from how the texture lies on screen, as in `bend_normal`.
-fn bark_parallax(uv: vec2<f32>, world: vec3<f32>, eye: vec3<f32>, n: vec3<f32>, layer: i32, ddx: vec2<f32>, ddy: vec2<f32>, dx: vec3<f32>, dy: vec3<f32>) -> vec2<f32> {
+fn bark_parallax(uv: vec2<f32>, world: vec3<f32>, eye: vec3<f32>, n: vec3<f32>, layer: i32, level: f32, ddx: vec2<f32>, ddy: vec2<f32>, dx: vec3<f32>, dy: vec3<f32>) -> vec2<f32> {
     let a = cross(dy, n);
     let b = cross(n, dx);
     let det = dot(dx, a);
@@ -137,7 +146,7 @@ fn bark_parallax(uv: vec2<f32>, world: vec3<f32>, eye: vec3<f32>, n: vec3<f32>, 
     let per_depth = vec2<f32>(dot(along_u, away), dot(along_v, away));
     var at = uv;
     for (var i = 0; i < 2; i++) {
-        let height = textureSampleGrad(plant_normal, plant_sampler, at, layer, ddx, ddy).b;
+        let height = textureSampleLevel(plant_normal, plant_sampler, at, layer, level).b;
         at = uv + per_depth * FURROWS * (1.0 - height);
     }
     return at;
@@ -152,17 +161,18 @@ fn plant_surface(in: PlantOut, eye: vec3<f32>, is_deep: bool) -> Surface {
     let ddy = dpdy(in.uv);
     let dx = dpdx(in.world);
     let dy = dpdy(in.world);
+    let level = mip_level(ddx, ddy);
     let is_near_bark = is_deep && abs(in.what.y) < 0.5 && in.what.w < 0.5 && !is_pixel;
     var uv = in.uv;
     if is_near_bark {
-        uv = bark_parallax(in.uv, in.world, eye, normalize(in.normal), layer, ddx, ddy, dx, dy);
+        uv = bark_parallax(in.uv, in.world, eye, normalize(in.normal), layer, level, ddx, ddy, dx, dy);
     }
-    let color = textureSampleGrad(plant_color, plant_sampler, uv, layer, ddx, ddy);
-    var bump = textureSampleGrad(plant_normal, plant_sampler, uv, layer, ddx, ddy);
+    let color = textureSampleLevel(plant_color, plant_sampler, uv, layer, level);
+    var bump = textureSampleLevel(plant_normal, plant_sampler, uv, layer, level);
     if is_near_bark && params.surface.w > 0.0 {
         // Fine grain: the bark once more, five times smaller. Its mip levels flatten it with
         // distance. Five keeps the tile repeating; the offset keeps it off the coarse pattern.
-        let grain = textureSampleGrad(plant_normal, plant_sampler, uv * 5.0 + vec2<f32>(0.37, 0.61), layer, ddx * 5.0, ddy * 5.0);
+        let grain = textureSampleLevel(plant_normal, plant_sampler, uv * 5.0 + vec2<f32>(0.37, 0.61), layer, level + log2(5.0));
         let strength = params.surface.w;
         bump = vec4<f32>(bump.xy + (grain.xy - 0.5) * strength, bump.b + (grain.b - 0.5) * 0.25 * strength, bump.a);
     }
