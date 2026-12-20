@@ -113,3 +113,29 @@ fn the_gpu_hashes_like_the_cpu() {
         assert_eq!(hash, Key::new(Seed(i)).child(i * 77 + 5).bits(), "hash {i}");
     }
 }
+
+#[test]
+fn the_gpu_makes_noise_like_the_cpu() {
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    // Points on both sides of zero, on and between the cells, as `vec2(x, y)` of `i`.
+    let at = "vec2<f32>(f32(i % 64u) * 0.37 - 11.0, f32(i / 64u) * 0.41 - 13.0)";
+    let noise = run(
+        &device,
+        &queue,
+        &format!("bitcast<u32>(noise2(pcg(7u), {at}))"),
+    );
+    let key = Key::new(Seed(7));
+    for (i, bits) in (0..COUNT).zip(noise) {
+        let p = glam::Vec2::new(
+            fauna::math::float(i % 64) * 0.37 - 11.0,
+            fauna::math::float(i / 64) * 0.41 - 13.0,
+        );
+        let (gpu, cpu) = (f32::from_bits(bits), key.noise2(p));
+        assert!(
+            (gpu - cpu).abs() < 1e-5,
+            "noise at {p}: {gpu} on the GPU, {cpu} on the CPU"
+        );
+    }
+}

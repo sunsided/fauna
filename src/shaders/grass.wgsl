@@ -1,5 +1,5 @@
 // Grows grass: each instance is a square tile, and each blade a few vertices. `MATERIAL_WGSL`,
-// `common.wgsl` and `hash.wgsl` come before this file.
+// `common.wgsl`, `hash.wgsl` and `lawn.wgsl` come before this file.
 
 // A kind of grass. Mirrors `Params` in `src/render/grass.rs`.
 struct Params {
@@ -109,7 +109,16 @@ fn vs_grass(tile: TileIn, @builtin(vertex_index) index: u32) -> BladeOut {
     var uv = vec2<f32>(unit(mix_key(key, 1u)), unit(mix_key(key, 2u)));
     let tuft = mix_key(tile.key, 0x10000u + (key >> 5u) % 24u);
     let middle = vec2<f32>(unit(mix_key(tuft, 1u)), unit(mix_key(tuft, 2u)));
-    let tight = params.leaf.w * 0.85 * unit(mix_key(tuft, 3u));
+    // Whole tufts grow or not, so that thin grass is tufts with ground between them, not blades
+    // one by one; and thin grass stands in tighter tufts.
+    let centre = vec3<f32>(
+        tile.place.x + middle.x * tile.place.z,
+        mix(mix(tile.corners.x, tile.corners.y, middle.x), mix(tile.corners.z, tile.corners.w, middle.x), middle.y),
+        tile.place.y + middle.y * tile.place.z,
+    );
+    let dense = lawn_growth(centre.xz, open_sky(centre), params.leaf.w);
+    let lives = unit(mix_key(tuft, 5u)) < dense;
+    let tight = max(params.leaf.w * 0.85 * unit(mix_key(tuft, 3u)), 0.8 * (1.0 - dense));
     // Around the middle of the tuft, wrapped at the edges of the tile: pulling inwards would thin
     // out every edge, and the tiles would show as a grid.
     uv = fract(middle + (uv - 0.5) * (1.0 - tight));
@@ -123,7 +132,7 @@ fn vs_grass(tile: TileIn, @builtin(vertex_index) index: u32) -> BladeOut {
     let rank = (f32(blade) + 0.5) / params.more.y;
     // Along the border of the lawn, blades stand where it covers more than a ragged half.
     let border = covered(tile.cover, uv) > 0.35 + 0.3 * unit(mix_key(key, 9u));
-    let grown = clamp((share - rank) / max(share * 0.25, 1e-4), 0.0, 1.0) * f32(border);
+    let grown = clamp((share - rank) / max(share * 0.25, 1e-4), 0.0, 1.0) * f32(border && lives);
 
     let tuft_height = mix(1.0, 0.55 + 0.9 * unit(mix_key(tuft, 4u)), params.leaf.w);
     let spread = params.shape.y * (unit(mix_key(key, 3u)) * 2.0 - 1.0);

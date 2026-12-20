@@ -309,16 +309,18 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     n = normalize(n - slope * 0.02 / (1.0 + length(slope) * 0.02));
 
     var linear = srgb_to_linear(color) * (0.75 + 0.25 * height);
-    // As the blades of the grass thin out, the ground takes on their look; `in.color.a` is the
-    // distance at which the last vanish, 0 for no grass.
-    let reach = in.color.a;
-    let far = distance(in.world, scene.eye_time.xyz);
-    let grassy = select(0.0, lawn_share(far, reach), reach > 0.0);
-    let lawn = far_lawn(p, width, in.color.rgb * mix(0.85, 1.1, noise(p * 0.02, 2u)), linear);
-    linear = mix(linear, lawn, grassy);
     // The sky light of the toolkit, under the crowns of the plants (`Plants::canopy`).
     let c = textureSampleLevel(mesh_texture, mesh_sampler, canopy_uv(in.world), 0.0);
     let open = canopy_open(c, in.world);
+    // As the blades of the grass thin out, the ground takes on their look; `in.color.a` is the
+    // distance at which the last vanish, 0 for no grass. In the shade, the ground stays bare where
+    // the blades leave it bare; `far_lawn` makes its own gaps in the open.
+    let reach = in.color.a;
+    let far = distance(in.world, scene.eye_time.xyz);
+    let grows = lawn_growth(in.world.xz, open, 0.0);
+    let grassy = select(0.0, lawn_share(far, reach), reach > 0.0) * grows;
+    let lawn = far_lawn(p, width, in.color.rgb * mix(0.85, 1.1, noise(p * 0.02, 2u)), linear);
+    linear = mix(linear, lawn, grassy);
     let light = scene_light(in.world, n) - scene.ambient.rgb + canopy_ambient(n, open);
     return vec4<f32>(scene_fog(in.world, linear * light), 1.0);
 }

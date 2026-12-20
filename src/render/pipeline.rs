@@ -28,6 +28,8 @@ pub(super) const BAKE_WGSL: [&str; 5] = [
 const HASH_WGSL: &str = include_str!("../shaders/hash.wgsl");
 /// The shader for grass.
 const GRASS_WGSL: &str = include_str!("../shaders/grass.wgsl");
+/// Where grass grows, shared with the floor.
+const LAWN_WGSL: &str = include_str!("../shaders/lawn.wgsl");
 
 /// What a pipeline has to match.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -281,7 +283,7 @@ impl Pipelines {
             impostors,
             grass: Program::new(
                 gfx,
-                &[HASH_WGSL, GRASS_WGSL],
+                &[HASH_WGSL, LAWN_WGSL, GRASS_WGSL],
                 grass,
                 [layouts.grass, canopy],
                 tiles,

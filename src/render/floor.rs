@@ -11,6 +11,7 @@ use crate::species::{Habit, Species};
 const FLOOR_WGSL: &str = concat!(
     include_str!("../shaders/hash.wgsl"),
     include_str!("../shaders/canopy.wgsl"),
+    include_str!("../shaders/lawn.wgsl"),
     include_str!("../shaders/floor.wgsl")
 );
 
