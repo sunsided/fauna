@@ -37,6 +37,18 @@ const BLADES: [&[u32]; 3] = [
 ];
 /// The widest a blade is on screen in pixels for the second and the third of [`BLADES`].
 const NARROW: [f32; 2] = [90.0, 40.0];
+/// How many times [`NARROW`] a blade is on screen when it starts to take the shape of the next
+/// coarser level.
+const MORPH: f32 = 1.6;
+
+/// How coarse a blade `pixels` high on screen is: the level of [`BLADES`] it is drawn with, plus
+/// how far it has taken the shape of the next.
+fn coarseness(pixels: f32) -> f32 {
+    NARROW
+        .iter()
+        .map(|limit| ((limit * MORPH - pixels) / (limit * (MORPH - 1.0))).clamp(0.0, 1.0))
+        .sum()
+}
 
 /// A piece of ground to sow grass on.
 #[derive(Clone, Copy)]
@@ -63,6 +75,9 @@ struct Tile {
     /// Where the grass grows at its corners, one bit each, in the order of `corners`: the
     /// blades follow the border between them, not the edges of the tile.
     cover: u32,
+    /// Set for each frame: how coarse its blades are, from 0 for the finest of [`BLADES`] to 2
+    /// for the coarsest, and the detail that the distances are divided by.
+    lod: [f32; 2],
 }
 
 impl Tile {
@@ -86,7 +101,8 @@ impl Tile {
             0 => Float32x3,
             1 => Uint32,
             2 => Float32x4,
-            3 => Uint32
+            3 => Uint32,
+            4 => Float32x2
         ],
     };
 }
@@ -457,8 +473,20 @@ impl Lawn {
         let blades = (self.blades * step).div_ceil(STEPS);
         let pixels = view.pixels(center, half.length(), self.height);
         let level = NARROW.iter().filter(|&&limit| pixels < limit).count();
+        let (level, coarse) = if self.width > 0.0 {
+            (level, coarseness(pixels))
+        } else {
+            (2, 2.0)
+        };
 
-        Some((if self.width > 0.0 { level } else { 2 }, blades, *tile))
+        Some((
+            level,
+            blades,
+            Tile {
+                lod: [coarse, detail.max(0.1)],
+                ..*tile
+            },
+        ))
     }
 }
 
@@ -505,6 +533,7 @@ fn tiles(field: &Field<'_>, size: f32, key: Key, grows: &dyn Fn(f32, f32) -> boo
                 key: key.child(x).child(z).child(Purpose::Place as u32).bits(),
                 corners: [at(x, z)?, at(x + 1, z)?, at(x, z + 1)?, at(x + 1, z + 1)?],
                 cover: cover(x, z),
+                lod: [0.0, 1.0],
             })
         })
         .collect()
@@ -548,6 +577,28 @@ mod tests {
         let tiles = tiles(&field, 2.0, Key::new(Seed(1)), &|x, _| x < 3.0);
         let covers: Vec<_> = tiles.iter().map(|t| t.cover).collect();
         assert_eq!(covers, [0b1111, 0b0101]);
+    }
+
+    #[test]
+    fn blades_take_the_shape_of_the_next_level_before_it_comes() {
+        for pixels in (1..400).map(|p| float(p) * 0.5) {
+            let level = NARROW
+                .iter()
+                .filter(|&&limit| pixels < limit)
+                .fold(0.0, |n, _| n + 1.0);
+            let coarse = coarseness(pixels);
+            assert!(
+                (level..=level + 1.0).contains(&coarse),
+                "{pixels} px: level {level}, coarseness {coarse}"
+            );
+        }
+        for limit in NARROW {
+            let [before, after] = [limit, limit - 1e-3].map(coarseness);
+            assert!(
+                (before - after).abs() < 1e-3,
+                "{limit} px: {before} to {after}"
+            );
+        }
     }
 
     #[test]

@@ -26,7 +26,52 @@ struct TileIn {
     @location(2) corners: vec4<f32>,
     // Whether grass grows at those corners, one bit each.
     @location(3) cover: u32,
+    // How coarse the blades are, from 0 for the finest level to 2 for the coarsest, and the
+    // detail that distances are divided by.
+    @location(4) lod: vec2<f32>,
 };
+
+// A blade: a quadratic curve from the foot to the tip (Jahrmann and Wimmer, "Responsive
+// Real-Time Grass Rendering for General 3D Scenes", 2017).
+struct Blade {
+    foot: vec3<f32>,
+    knee: vec3<f32>,
+    tip: vec3<f32>,
+    // Which way its flat side faces.
+    face: vec3<f32>,
+    // Its width at the foot.
+    width: f32,
+};
+
+// A point on the edge of a blade.
+struct BladePoint {
+    world: vec3<f32>,
+    normal: vec3<f32>,
+    // Height on the blade from 0 to 1, and from -1 to 1 across it.
+    at: vec2<f32>,
+};
+
+// The point at height `v` on the `side` of `blade`.
+fn blade_point(blade: Blade, v: f32, side: f32) -> BladePoint {
+    let a = mix(blade.foot, blade.knee, v);
+    let b = mix(blade.knee, blade.tip, v);
+    let along = normalize(b - a + vec3<f32>(0.0, 1e-5, 0.0));
+    let across = normalize(cross(blade.face, along));
+
+    var point: BladePoint;
+    point.world = mix(a, b, v) + across * side * blade.width * (1.0 - 0.75 * v * v) * 0.5;
+    // Seen from afar, grass is a surface that looks up.
+    let own = normalize(cross(across, along) + across * side * 0.5);
+    let facing = select(-own, own, dot(own, scene.eye_time.xyz - point.world) > 0.0);
+    point.normal = normalize(facing * 0.45 + vec3<f32>(0.0, 1.0, 0.0));
+    point.at = vec2<f32>(v, side);
+    return point;
+}
+
+// The point `t` of the way from `a` to `b`.
+fn between(a: BladePoint, b: BladePoint, t: f32) -> BladePoint {
+    return BladePoint(mix(a.world, b.world, t), normalize(mix(a.normal, b.normal, t)), mix(a.at, b.at, t));
+}
 
 // How much grass grows at `uv` in a tile with `cover`, from its corners: 1 inside the lawn, 0
 // outside it, in between along its border.
@@ -74,7 +119,7 @@ fn vs_grass(tile: TileIn, @builtin(vertex_index) index: u32) -> BladeOut {
 
     // Blades shrink into the ground one after the other as they get further away.
     let distance = length(scene.eye_time.xyz - foot);
-    let share = kept(distance);
+    let share = kept(distance / tile.lod.y);
     let rank = (f32(blade) + 0.5) / params.more.y;
     // Along the border of the lawn, blades stand where it covers more than a ragged half.
     let border = covered(tile.cover, uv) > 0.35 + 0.3 * unit(mix_key(key, 9u));
@@ -84,8 +129,6 @@ fn vs_grass(tile: TileIn, @builtin(vertex_index) index: u32) -> BladeOut {
     let spread = params.shape.y * (unit(mix_key(key, 3u)) * 2.0 - 1.0);
     let height = params.shape.x * (1.0 + spread) * tuft_height * grown;
 
-    // The blade is a quadratic curve from the foot to the tip (Jahrmann and Wimmer, "Responsive
-    // Real-Time Grass Rendering for General 3D Scenes", 2017).
     let angle = unit(mix_key(key, 4u)) * 6.2832;
     let face = vec3<f32>(cos(angle), 0.0, sin(angle));
     let bend = params.shape.w * (0.4 + unit(mix_key(key, 5u)));
@@ -96,31 +139,39 @@ fn vs_grass(tile: TileIn, @builtin(vertex_index) index: u32) -> BladeOut {
     let tip = foot + normalize(vec3<f32>(0.0, 1.0, 0.0) + lean) * height;
     let knee = foot + vec3<f32>(0.0, 0.55 * height, 0.0) + lean * height * 0.1;
 
-    let v = min(f32(corner / 2u) / 3.0, 1.0);
-    let side = select(select(-1.0, 1.0, corner % 2u == 1u), 0.0, corner >= 6u);
-    let a = mix(foot, knee, v);
-    let b = mix(knee, tip, v);
-    let along = normalize(b - a + vec3<f32>(0.0, 1e-5, 0.0));
-    let across = normalize(cross(face, along));
-
     // The blades that are left get wider, and none is much narrower than a pixel.
     let pixel = distance * 2.0 / (length(vec3<f32>(camera.view_proj[0].y, camera.view_proj[1].y, camera.view_proj[2].y)) * 1000.0);
-    let width = max(params.shape.z / max(sqrt(share), 0.15), pixel) * (1.0 - 0.75 * v * v) * min(grown * 2.0, 1.0);
+    let width = max(params.shape.z / max(sqrt(share), 0.15), pixel) * min(grown * 2.0, 1.0);
+    let shape = Blade(foot, knee, tip, face, width);
+
+    let row = corner / 2u;
+    let side = select(select(-1.0, 1.0, corner % 2u == 1u), 0.0, corner >= 6u);
+    var point = blade_point(shape, f32(row) / 3.0, side);
+    // Coarser levels leave out the second row of the blade, then the third. Before they do,
+    // those rows slide onto the edges of the coarser blade, so that its shape never jumps.
+    let coarse = tile.lod.x;
+    if coarse > 0.0 && (row == 1u || row == 2u) {
+        let root = blade_point(shape, 0.0, side);
+        let triangle = between(root, blade_point(shape, 1.0, 0.0), 2.0 / 3.0);
+        let upper = between(blade_point(shape, 2.0 / 3.0, side), triangle, clamp(coarse - 1.0, 0.0, 1.0));
+        if row == 2u {
+            point = upper;
+        } else {
+            point = between(point, between(root, upper, 0.5), clamp(coarse, 0.0, 1.0));
+        }
+    }
 
     var out: BladeOut;
-    out.world = mix(a, b, v) + across * side * width * 0.5;
+    out.world = point.world;
     out.clip = camera.view_proj * vec4<f32>(out.world, 1.0);
-    // Seen from afar, grass is a surface that looks up.
-    let own = normalize(cross(across, along) + across * side * 0.5);
-    let facing = select(-own, own, dot(own, scene.eye_time.xyz - out.world) > 0.0);
-    out.normal = normalize(facing * 0.45 + vec3<f32>(0.0, 1.0, 0.0));
+    out.normal = point.normal;
 
     let dry = unit(mix_key(key, 7u)) < params.accent.w;
     let patches = 0.5 + 0.5 * sin(foot.x * 0.83 + sin(foot.z * 0.61) * 1.7) * sin(foot.z * 0.47 + foot.x * 0.21);
     let tone = 0.80 + 0.30 * unit(mix_key(key, 8u)) + 0.15 * (patches - 0.5);
     let green = mix(params.leaf.rgb, params.accent.rgb, 0.22 * patches);
     out.color = select(green, params.accent.rgb, dry) * tone;
-    out.at = vec2<f32>(v, side);
+    out.at = point.at;
     return out;
 }
 
