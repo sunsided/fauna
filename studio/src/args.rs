@@ -36,6 +36,8 @@ pub struct Args {
     pub at: Option<[f32; 2]>,
     /// Speed of the camera there in metres per second.
     pub travel: f32,
+    /// How fast the camera turns around its target by itself, in degrees per second.
+    pub spin: f32,
     /// Measure frames for this many seconds, print the result, and quit.
     pub measure: Option<f32>,
     /// How thick the haze is: 1 as usual.
@@ -74,6 +76,7 @@ impl Default for Args {
             load: None,
             at: None,
             travel: 0.0,
+            spin: 0.0,
             measure: None,
             haze: 1.0,
             clouds: 0.4,
@@ -115,6 +118,7 @@ impl Args {
                 "--load" => parsed.load = Some(value()?.into()),
                 "--at" => parsed.at = Some([value()?.parse()?, value()?.parse()?]),
                 "--travel" => parsed.travel = value()?.parse()?,
+                "--spin" => parsed.spin = value()?.parse()?,
                 "--measure" => parsed.measure = Some(value()?.parse()?),
                 "--haze" => parsed.haze = value()?.parse()?,
                 "--night" => parsed.hour = 23.0,

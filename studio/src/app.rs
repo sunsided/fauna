@@ -60,6 +60,8 @@ pub struct App {
     is_grown: bool,
     /// How fast the camera moves by itself over the endless land, in metres per second.
     travel: f32,
+    /// How fast the camera turns by itself, in radians per second.
+    spin: f32,
     /// Seconds to measure, with the clock once that has begun.
     measure: Option<(f32, Option<Meter>)>,
     /// How long the CPU worked on the last frame.
@@ -124,6 +126,7 @@ impl Game for App {
             shown_for: 0.0,
             is_grown: false,
             travel: args.travel,
+            spin: args.spin.to_radians(),
             measure: args.measure.map(|seconds| (seconds, None)),
             cpu: Duration::ZERO,
         })
@@ -147,6 +150,7 @@ impl Game for App {
         if self.stage.is_endless() {
             self.walk(ctx, dt);
         }
+        self.goal.yaw += self.spin * dt;
         self.orbit.approach(&self.goal, dt);
         let eye = self.orbit.eye();
         let (floor, far) = if self.stage.is_endless() {

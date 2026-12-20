@@ -8,7 +8,7 @@ pub const SHOWN: usize = LEVELS + 1;
 
 /// Height on screen in pixels below which each level of detail gives way to the next. After the
 /// last, plants vanish.
-pub const SWITCH: [f32; SHOWN] = [520.0, 220.0, 90.0, 4.0];
+pub const SWITCH: [f32; SHOWN] = [520.0, 220.0, 150.0, 4.0];
 /// The same for plants without impostors.
 pub const SWITCH_MESH: [f32; SHOWN - 1] = [520.0, 220.0, 8.0];
 /// The share of a switch height over which both levels blend.
@@ -67,6 +67,10 @@ pub fn levels(pixels: f32, limits: &[f32]) -> [Option<(usize, f32)>; 2] {
     let share = (pixels - limits[level]) / (limits[level] * BAND);
     if share >= 1.0 {
         return [Some((level, 1.0)), None];
+    }
+    // Right at the switch the next level is all there is: its share of -0 would draw nothing.
+    if share <= 0.0 && level + 1 < limits.len() {
+        return [Some((level + 1, 1.0)), None];
     }
 
     let next = (level + 1 < limits.len()).then_some((level + 1, -share));
