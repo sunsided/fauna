@@ -88,6 +88,7 @@ impl Game for App {
             clouds: args.clouds,
             moon: args.moon,
             sunlight: args.sunlight,
+            moonlight: args.moonlight,
             quality: args.quality,
         };
         let mut stage = Stage::new(&mut ctx.gfx);
@@ -101,6 +102,9 @@ impl Game for App {
             goal.target = Vec3::new(x, stage.height(Vec2::new(x, z)) + 3.0, z);
         }
         goal.zoom(args.zoom);
+        if let Some(distance) = args.distance {
+            goal.zoom(distance / goal.distance);
+        }
         goal.yaw = args.yaw.map_or(goal.yaw, f32::to_radians);
         goal.pitch = args.pitch.map_or(goal.pitch, f32::to_radians);
 
@@ -171,7 +175,10 @@ impl Game for App {
             self.controls.hour = (self.controls.hour + hours).rem_euclid(24.0);
             self.controls.moon = (self.controls.moon + hours / MOON_CYCLE).rem_euclid(1.0);
         }
-        let daylight = Daylight::at(self.controls.hour, self.controls.moon, self.controls.haze);
+        let daylight = Daylight {
+            moonlight: self.controls.moonlight,
+            ..Daylight::at(self.controls.hour, self.controls.moon, self.controls.haze)
+        };
         let sky = Sky {
             daylight: daylight.turned(self.controls.turn.to_radians()),
             clouds: self.controls.clouds,

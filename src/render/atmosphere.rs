@@ -88,7 +88,8 @@ struct Uniform {
     shaft_light: [f32; 4],
     /// Towards the moon, and the cosine of its radius on the sky.
     moon: [f32; 4],
-    /// The light of the moon's face where the sun lights it.
+    /// The light of the moon's face where the sun lights it, and how bright the moon is against
+    /// the real one.
     moon_face: [f32; 4],
     /// Towards the light of the scene, and how much the shadow of a cloud dims the scene.
     lamp: [f32; 4],
@@ -157,7 +158,16 @@ impl Summary {
         };
         let direct = 0.55 * brightness(light.sun) * (lamp.y / 0.866).clamp(0.0, 1.0);
         let ambient = 0.45 * brightness(light.sky);
-        let level = ((direct + ambient) / DUSK).clamp(1e-6, 1.0);
+        // The eye adapts to the real moon: a brighter one ([`Daylight::moonlight`]) shows as
+        // brighter instead of being half evened out.
+        let real = Daylight {
+            moonlight: 1.0,
+            ..daylight
+        }
+        .light();
+        let seen = 0.55 * brightness(real.sun) * (lamp.y / 0.866).clamp(0.0, 1.0)
+            + 0.45 * brightness(real.sky);
+        let level = (seen / DUSK).clamp(1e-6, 1.0);
 
         Self {
             daylight,
@@ -179,6 +189,7 @@ impl Summary {
     fn holds_for(&self, daylight: &Daylight) -> bool {
         let was = &self.daylight;
         was.haze.to_bits() == daylight.haze.to_bits()
+            && was.moonlight.to_bits() == daylight.moonlight.to_bits()
             && (was.sun - daylight.sun).length() < STILL
             && (was.moon - daylight.moon).length() < STILL
     }
@@ -341,7 +352,7 @@ impl Atmosphere {
             shaft_lamp: row(shaft_lamp, 0.0),
             shaft_light: row(summary.shaft_lamp.1, 0.0),
             moon: row(daylight.moon.normalize_or(Vec3::Y), math::cos(MOON_DISC)),
-            moon_face: row(summary.moon_face, 0.0),
+            moon_face: row(summary.moon_face, daylight.moonlight.max(1e-3)),
             lamp: row(daylight.lamp(), summary.shadow * (1.0 - self.overcast)),
             cloud_lamp: row(
                 summary.cloud_lamp.0.normalize_or(Vec3::Y),

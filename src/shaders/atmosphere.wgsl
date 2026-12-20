@@ -22,7 +22,8 @@ struct Atmosphere {
     shaft_light: vec4<f32>,
     // xyz: towards the moon. w: the cosine of its radius on the sky.
     moon: vec4<f32>,
-    // rgb: the light of the moon's face where the sun lights it.
+    // rgb: the light of the moon's face where the sun lights it. w: how bright the moon is
+    // against the real one.
     moon_face: vec4<f32>,
     // xyz: towards the light of the scene. w: how much the shadow of a cloud dims the scene.
     lamp: vec4<f32>,
@@ -537,7 +538,8 @@ fn fs_fog(in: FullOut) -> @location(0) vec4<f32> {
     let luminance = dot(fogged, vec3<f32>(0.2126, 0.7152, 0.0722));
     // In the dark the eye also tells bright from dim less well, so that pale flowers do not glow.
     let colorless = air.sky_light.w;
-    let seen = mix(luminance, luminance / (1.0 + 15.0 * luminance), colorless);
+    // A brighter moon than the real one (`Daylight::moonlight`) moves that limit up with it.
+    let seen = mix(luminance, luminance / (1.0 + 15.0 * luminance / air.moon_face.w), colorless);
     let dimmed = fogged * seen / max(luminance, 1e-5);
     let dull = mix(dimmed, vec3<f32>(seen), air.clouds.w * 0.35);
     let grey = seen * vec3<f32>(0.75, 0.9, 1.25);

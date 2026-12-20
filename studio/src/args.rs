@@ -24,6 +24,8 @@ pub struct Args {
     pub show_levels: bool,
     /// Distance of the camera relative to the usual one.
     pub zoom: f32,
+    /// Distance of the camera in metres, in place of `zoom`.
+    pub distance: Option<f32>,
     /// Angle of the camera around the plant in degrees.
     pub yaw: Option<f32>,
     /// Angle of the camera above the horizon in degrees.
@@ -48,6 +50,8 @@ pub struct Args {
     pub moon: f32,
     /// How strong the sun's light on the scene is: 1 as the sky gives it.
     pub sunlight: f32,
+    /// How bright the moon is: 1 as the real one.
+    pub moonlight: f32,
     /// Save a picture there, and quit.
     pub screenshot: Option<PathBuf>,
     /// How much the plants may cost.
@@ -70,6 +74,7 @@ impl Default for Args {
             level: None,
             show_levels: false,
             zoom: 1.0,
+            distance: None,
             yaw: None,
             pitch: None,
             bare: false,
@@ -82,6 +87,7 @@ impl Default for Args {
             clouds: 0.4,
             moon: 0.45,
             sunlight: 1.0,
+            moonlight: 1.0,
             screenshot: None,
             quality: Quality::default(),
             dlaa: None,
@@ -112,6 +118,7 @@ impl Args {
                 "--level" => parsed.level = Some(value()?.parse()?),
                 "--show-levels" => parsed.show_levels = true,
                 "--zoom" => parsed.zoom = value()?.parse()?,
+                "--distance" => parsed.distance = Some(value()?.parse()?),
                 "--yaw" => parsed.yaw = Some(value()?.parse()?),
                 "--pitch" => parsed.pitch = Some(value()?.parse()?),
                 "--bare" => parsed.bare = true,
@@ -127,6 +134,7 @@ impl Args {
                 "--clouds" => parsed.clouds = value()?.parse()?,
                 "--moon" => parsed.moon = value()?.parse()?,
                 "--sunlight" => parsed.sunlight = value()?.parse()?,
+                "--moonlight" => parsed.moonlight = value()?.parse()?,
                 "--screenshot" => parsed.screenshot = Some(value()?.into()),
                 "--quality" => parsed.quality = quality(&value()?)?,
                 "--aa" => parsed.dlaa = Some(dlaa(&value()?)?),

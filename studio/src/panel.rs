@@ -57,6 +57,8 @@ pub struct Controls {
     pub moon: f32,
     /// How strong the sun's light on the scene is: 1 as the sky gives it.
     pub sunlight: f32,
+    /// How bright the moon is: 1 as the real one.
+    pub moonlight: f32,
     /// How much the plants may cost.
     pub quality: Quality,
 }
@@ -538,6 +540,13 @@ fn weather(ui: &mut Ui, controls: &mut Controls, settings: &mut Settings) {
         "Sunlight",
         &mut controls.sunlight,
         [0.0, 1.5],
+        Unit::Share,
+    );
+    slider(
+        ui,
+        "Moonlight",
+        &mut controls.moonlight,
+        [0.0, 8.0],
         Unit::Share,
     );
     toggle(ui, "Tint levels of detail", &mut settings.show_levels);

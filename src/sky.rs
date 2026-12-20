@@ -72,6 +72,9 @@ pub struct Daylight {
     pub stars: Mat3,
     /// How hazy it is: 1 as usual, 0 for clean air.
     pub haze: f32,
+    /// How bright the moon is against the real one: 1 as it is. Brighter makes moonlit nights
+    /// easier to see: its light, its glow in the haze and its face all scale.
+    pub moonlight: f32,
 }
 
 impl Daylight {
@@ -88,6 +91,7 @@ impl Daylight {
             moon: stars * turn(moon_age) * (NOON_SKY - POLE * 0.05).normalize(),
             stars,
             haze,
+            moonlight: 1.0,
         }
     }
 
@@ -189,7 +193,12 @@ impl Daylight {
     #[must_use]
     pub fn moon_face(&self) -> Vec3 {
         let air = Air::new(self);
-        air.table.at(0.0, self.moon.normalize_or(Vec3::Y).y) * MOON_TINT * SUN * MOON * MOON_FACE
+        air.table.at(0.0, self.moon.normalize_or(Vec3::Y).y)
+            * MOON_TINT
+            * SUN
+            * MOON
+            * self.moonlight.max(0.0)
+            * MOON_FACE
     }
 
     /// The light of the sun and of the moon `height` metres up, after the air: what lights
@@ -338,7 +347,7 @@ impl Daylight {
 
     /// How bright the moon is, and in what colour.
     fn moon_brightness(&self) -> Vec3 {
-        MOON_TINT * SUN * MOON * self.moon_phase()
+        MOON_TINT * SUN * MOON * self.moonlight.max(0.0) * self.moon_phase()
     }
 
     /// Whether the moon lights the ground more than the sun.
@@ -590,6 +599,7 @@ mod tests {
         moon: Vec3::NEG_Y,
         stars: Mat3::IDENTITY,
         haze: 1.0,
+        moonlight: 1.0,
     };
 
     /// The colour at `look` with the sun at `sun`.
