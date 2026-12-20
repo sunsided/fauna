@@ -13,6 +13,17 @@ repository = "https://github.com/sunsided/fauna"
 game-toolkit = { version = "0.19", default-features = false }
 glam = "0.34"
 
+# The hooks for DLAA (`AppConfig::instance_factory`, `device_factory`) are on game-toolkit's main
+# but not released yet. Drop this once a release after 0.19.1 has them.
+[patch.crates-io]
+game-toolkit = { git = "https://github.com/sunsided/game-toolkit", rev = "2f6997f37b5955e6eeccfa0b39a1e84008361bd3" }
+game-toolkit-assets = { git = "https://github.com/sunsided/game-toolkit", rev = "2f6997f37b5955e6eeccfa0b39a1e84008361bd3" }
+game-toolkit-core = { git = "https://github.com/sunsided/game-toolkit", rev = "2f6997f37b5955e6eeccfa0b39a1e84008361bd3" }
+game-toolkit-ecs = { git = "https://github.com/sunsided/game-toolkit", rev = "2f6997f37b5955e6eeccfa0b39a1e84008361bd3" }
+game-toolkit-gfx = { git = "https://github.com/sunsided/game-toolkit", rev = "2f6997f37b5955e6eeccfa0b39a1e84008361bd3" }
+game-toolkit-input = { git = "https://github.com/sunsided/game-toolkit", rev = "2f6997f37b5955e6eeccfa0b39a1e84008361bd3" }
+game-toolkit-ui = { git = "https://github.com/sunsided/game-toolkit", rev = "2f6997f37b5955e6eeccfa0b39a1e84008361bd3" }
+
 [workspace.lints.rust]
 unsafe_code = "forbid"
 missing_docs = "warn"
@@ -48,8 +59,7 @@ toolkit = ["dep:game-toolkit"]
 ## `Serialize` and `Deserialize` for species.
 serde = ["dep:serde"]
 ## DLAA, NVIDIA's DLSS at the scene's own resolution, on desktop Vulkan. Building needs the DLSS
-## SDK in `DLSS_SDK`, the Vulkan headers in `VULKAN_SDK`, and a game-toolkit with
-## `AppConfig::instance_factory` (after 0.19.1); see `render::Dlaa`.
+## SDK in `DLSS_SDK` and the Vulkan headers in `VULKAN_SDK`; see `render::Dlaa`.
 dlss = ["toolkit", "dep:dlss_wgpu", "dep:log", "dep:pollster", "dep:uuid"]
 
 [dependencies]
