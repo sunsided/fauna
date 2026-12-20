@@ -47,6 +47,10 @@ struct Look {
     spread: f32,
 };
 
+// How deep light goes into a leaf before it comes out on the other side, in metres: where the
+// shadow of the light that comes through is looked up.
+const LEAF_DEPTH: f32 = 0.05;
+
 // The light that `look` at `world` sends to the eye, before fog, under crowns that let `open` of
 // the sky through.
 fn plant_shade(look: Look, world: vec3<f32>, open: f32) -> vec3<f32> {
@@ -59,14 +63,24 @@ fn plant_shade(look: Look, world: vec3<f32>, open: f32) -> vec3<f32> {
     if scene.dir_color.r + scene.dir_color.g + scene.dir_color.b > 0.0 {
         let l = scene.dir_direction.xyz;
         let sun = dot(n, l);
-        let lit = scene_dir_lit(world, n);
+        // A leaf turned away from the sun looks up its shadow towards it, as the toolkit's
+        // `scene_shadow_normal` does for scattering surfaces: along its normal it would find
+        // its own shadow.
+        let lit = scene_dir_lit(world, select(n, l, look.glow > 0.0 && sun < 0.0));
+        // Light scattered in a leaf reaches past the shadow line, the further the more a channel
+        // scatters: green in a leaf (`scene_shade_pbr`'s wrapped diffuse).
+        let wrap = look.glow * 0.5 * look.color / max(max(look.color.r, max(look.color.g, look.color.b)), 1e-4);
+        let facing = clamp((vec3<f32>(sun) + wrap) / (1.0 + wrap), vec3<f32>(0.0), vec3<f32>(1.0));
+        // Light that comes through is shadowed where it enters, on the far side
+        // (`scene_direct_lit`): a leaf that the sun reaches from behind glows.
+        let behind = scene_dir_lit(world - n * LEAF_DEPTH, -n);
         // Most light goes on through a leaf in about the direction it came from.
         let ahead = 1.0 + 2.0 * pow(max(dot(-view, l), 0.0), 8.0);
         // Shadow maps take leaves for opaque, but light still comes through a few layers of them:
         // less deep inside the crown, where less sky shows.
-        let glowing = max(lit, 0.6 * look.sky * look.sky * look.leak);
+        let glowing = max(behind, 0.6 * look.sky * look.sky * look.leak);
         light += scene.dir_color.rgb
-            * (max(sun, 0.0) * lit + through * max(0.35 - sun * 0.65, 0.0) * ahead * glowing)
+            * (facing * lit + through * max(0.35 - sun * 0.65, 0.0) * ahead * glowing)
             * (0.45 + 0.55 * look.sky);
         if look.shine > 0.0 {
             shine = scene.dir_color.rgb * lit * look.sky * look.shine
