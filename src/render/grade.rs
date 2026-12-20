@@ -51,13 +51,14 @@ impl Look {
         grain: 0.0,
     };
 
-    /// A film: a little more contrast, cool shadows and warm lights, bright light that turns
-    /// white rather than garish, dark corners and fine grain.
+    /// A film for the toolkit's [`TonemapCurve::Agx`](game_toolkit::prelude::TonemapCurve::Agx),
+    /// which turns bright light white itself but leaves the picture flat: more contrast and
+    /// colour, cool shadows and warm lights, dark corners and fine grain.
     pub const FILM: Self = Self {
-        exposure: 1.05,
-        contrast: 1.08,
-        saturation: 0.95,
-        soften: 0.6,
+        exposure: 1.1,
+        contrast: 1.35,
+        saturation: 1.4,
+        soften: 0.0,
         white: Vec3::new(1.0, 0.99, 0.96),
         shadows: Vec3::new(0.95, 1.0, 1.05),
         highlights: Vec3::new(1.06, 1.0, 0.92),

@@ -13,7 +13,7 @@ use fauna::{
 };
 use game_toolkit::prelude::{
     Color, DirectionalLight, DirectionalShadow, Fog, Frame, Graphics, HeightFog, Lights,
-    MaterialDesc, MaterialId, MeshId, MeshInstance, Tonemap, transform, wgpu,
+    MaterialDesc, MaterialId, MeshId, MeshInstance, Tonemap, TonemapCurve, transform, wgpu,
 };
 use glam::{Vec2, Vec3};
 
@@ -542,6 +542,8 @@ impl Stage {
         self.has_sky = self.plants.settings.sky && !is_pixel;
         gfx.tonemap = Tonemap {
             exposure: self.plants.exposure(dt),
+            // Sun, sky and lit leaves roll off to white instead of clipping to their hue.
+            curve: TonemapCurve::Agx,
             bloom_threshold: 1.5,
             bloom_strength: 0.07,
             ..Tonemap::default()
