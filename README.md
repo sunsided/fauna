@@ -5,8 +5,6 @@
 Trees, bushes, flowers, grass, climbers, moss, mushrooms and cacti from a seed, for
 [game-toolkit](https://github.com/sunsided/game-toolkit) games. The same seed always gives the same plant.
 
-![A meadow with oaks in front of wooded hills](docs/land.jpg)
-
 | Ivy, Monstera, liana and moss on a wall | Meadow | Monstera deliciosa on a pole |
 |---|---|---|
 | ![Wall](docs/wall.jpg) | ![Meadow](docs/meadow.jpg) | ![Pole](docs/pole.jpg) |
