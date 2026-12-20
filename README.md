@@ -11,6 +11,10 @@ Trees, bushes, flowers, grass, climbers, moss, mushrooms and cacti from a seed, 
 |---|---|---|
 | ![Wall](docs/wall.jpg) | ![Meadow](docs/meadow.jpg) | ![Pole](docs/pole.jpg) |
 
+| Spruces under a low moon | Morning sun through an oak |
+|---|---|
+| ![Spruces on a hillside at night, wooded hills and the moon behind them](docs/night.jpg) | ![A meadow in the morning, sunrays through an oak](docs/morning.jpg) |
+
 ## Try it
 
 The studio runs in the browser at <https://sunsided.github.io/fauna/>. Or run it here:
