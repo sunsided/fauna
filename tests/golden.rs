@@ -211,5 +211,5 @@ fn lands_are_the_same() {
     assert!(land.update(&mut ledger, Vec3::new(10.0, 2.0, -5.0), &ground));
     let words: Vec<u32> = ledger.words.into_values().flatten().collect();
     let found = (words.len(), ledger.lawns, hash(words.into_iter()));
-    assert_eq!(found, (58_074, 374, 0x0b2d_72f4_0195_3f77));
+    assert_eq!(found, (25_266, 374, 0xa0fe_79df_04a3_a6fe));
 }

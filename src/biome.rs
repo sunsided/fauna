@@ -15,8 +15,8 @@ pub struct Stand {
     pub clumping: f32,
     /// The size of the smallest and the largest plants relative to the species'.
     pub scale: [f32; 2],
-    /// Plants that grow together in one clump, drawn as one, as ferns do in patches; 1 for plants
-    /// that stand alone. [`Self::density`] still counts plants.
+    /// Plants that grow together in one clump on average, drawn as one, as ferns do in patches; 1
+    /// for plants that stand alone. Clumps differ in size. [`Self::density`] still counts plants.
     #[cfg_attr(feature = "serde", serde(default = "alone"))]
     pub clump: u32,
 }
@@ -52,12 +52,17 @@ const fn stand(species: Species, density: f32, clumping: f32) -> Stand {
     }
 }
 
-/// A stand of ferns in patches of a dozen.
-fn ferns(density: f32) -> Stand {
+/// `stand` in clumps of about `members` plants.
+fn clumped(stand: Stand, members: u32) -> Stand {
     Stand {
-        clump: 12,
-        ..stand(species::fern(), density, 0.8)
+        clump: members,
+        ..stand
     }
+}
+
+/// A stand of ferns in patches of about a dozen.
+fn ferns(density: f32) -> Stand {
+    clumped(stand(species::fern(), density, 0.8), 12)
 }
 
 /// Oaks and birches with bushes, ferns and mushrooms below.
@@ -103,9 +108,9 @@ pub fn meadows() -> Biome {
         stands: vec![
             stand(species::oak(), 3.0, 0.2),
             stand(species::boxwood(), 12.0, 0.9),
-            stand(species::daisy(), 3000.0, 0.9),
-            stand(species::poppy(), 2200.0, 0.95),
-            stand(species::lavender(), 900.0, 0.95),
+            clumped(stand(species::daisy(), 3000.0, 0.9), 10),
+            clumped(stand(species::poppy(), 2200.0, 0.95), 7),
+            clumped(stand(species::lavender(), 900.0, 0.95), 4),
         ],
         grass: Some(species::meadow()),
         floor: Floor::Soil,

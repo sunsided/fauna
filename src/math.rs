@@ -37,6 +37,12 @@ pub fn exp(x: f32) -> f32 {
     libm::expf(x)
 }
 
+/// The natural logarithm of `x`.
+#[must_use]
+pub fn ln(x: f32) -> f32 {
+    libm::logf(x)
+}
+
 /// The angle in radians, from 0 to π, whose cosine is `x`, clamped to -1 to 1.
 #[must_use]
 pub fn acos(x: f32) -> f32 {

@@ -415,10 +415,10 @@ impl Plants {
         self.add_group(gfx, species, &grown.collect::<Vec<_>>(), None)
     }
 
-    /// Grow clumps of about `members` plants of `species`, one for each of `variants`, to be placed
-    /// with [`Self::place`] like single plants. A clump is one instance with its own levels of
-    /// detail, and from afar one impostor, however many plants it has: for ferns, herbs and
-    /// flowers that grow in patches.
+    /// Grow clumps of about `members` plants of `species`, two for each of `variants`, of sizes
+    /// from [`clump::size`], to be placed with [`Self::place`] like single plants. A clump is one
+    /// instance with its own levels of detail, and from afar one impostor, however many plants it
+    /// has: for ferns, herbs and flowers that grow in patches.
     pub fn add_clumps(
         &mut self,
         gfx: &Graphics,
@@ -440,10 +440,13 @@ impl Plants {
             .fold(0.0, f32::max);
         let height = plants.iter().map(|p| extent(p, Vec3::max_element));
         let part = height.fold(0.0, f32::max);
-        let clumps: Vec<_> = variants
+        let keys = variants
             .iter()
-            .map(|&seed| {
-                let all = clump::members(Key::new(seed).child(1), members, width);
+            .flat_map(|&seed| [1, 2].map(|i| Key::new(seed).child(i)));
+        let clumps: Vec<_> = keys
+            .map(|key| {
+                let count = clump::size(key.child(0), members);
+                let all = clump::members(key.child(1), count, width);
                 std::array::from_fn(|level| {
                     let parts = all
                         .iter()
