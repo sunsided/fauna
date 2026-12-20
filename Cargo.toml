@@ -13,15 +13,15 @@ repository = "https://github.com/sunsided/fauna"
 game-toolkit = { version = "0.20", default-features = false }
 glam = "0.34"
 
-# Material textures (game-toolkit #217) are on its main, not released yet. Drop this once a release has them.
+# Material textures (#217) and offscreen runs (#218) are on game-toolkit's main, not released yet. Drop this once a release has them.
 [patch.crates-io]
-game-toolkit = { git = "https://github.com/sunsided/game-toolkit", rev = "ade0b6fd7117f0e3f6016d07ca38080dc62df97e" }
-game-toolkit-assets = { git = "https://github.com/sunsided/game-toolkit", rev = "ade0b6fd7117f0e3f6016d07ca38080dc62df97e" }
-game-toolkit-core = { git = "https://github.com/sunsided/game-toolkit", rev = "ade0b6fd7117f0e3f6016d07ca38080dc62df97e" }
-game-toolkit-ecs = { git = "https://github.com/sunsided/game-toolkit", rev = "ade0b6fd7117f0e3f6016d07ca38080dc62df97e" }
-game-toolkit-gfx = { git = "https://github.com/sunsided/game-toolkit", rev = "ade0b6fd7117f0e3f6016d07ca38080dc62df97e" }
-game-toolkit-input = { git = "https://github.com/sunsided/game-toolkit", rev = "ade0b6fd7117f0e3f6016d07ca38080dc62df97e" }
-game-toolkit-ui = { git = "https://github.com/sunsided/game-toolkit", rev = "ade0b6fd7117f0e3f6016d07ca38080dc62df97e" }
+game-toolkit = { git = "https://github.com/sunsided/game-toolkit", rev = "0b6ee8ad57c8a40908d9779c8851a1472bae201d" }
+game-toolkit-assets = { git = "https://github.com/sunsided/game-toolkit", rev = "0b6ee8ad57c8a40908d9779c8851a1472bae201d" }
+game-toolkit-core = { git = "https://github.com/sunsided/game-toolkit", rev = "0b6ee8ad57c8a40908d9779c8851a1472bae201d" }
+game-toolkit-ecs = { git = "https://github.com/sunsided/game-toolkit", rev = "0b6ee8ad57c8a40908d9779c8851a1472bae201d" }
+game-toolkit-gfx = { git = "https://github.com/sunsided/game-toolkit", rev = "0b6ee8ad57c8a40908d9779c8851a1472bae201d" }
+game-toolkit-input = { git = "https://github.com/sunsided/game-toolkit", rev = "0b6ee8ad57c8a40908d9779c8851a1472bae201d" }
+game-toolkit-ui = { git = "https://github.com/sunsided/game-toolkit", rev = "0b6ee8ad57c8a40908d9779c8851a1472bae201d" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
