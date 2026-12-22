@@ -228,13 +228,11 @@ impl Game for EcsLand {
         let atmosphere = Atmosphere::new(gfx);
         atmosphere.shade_with(gfx, &occlusion);
         atmosphere.set_enabled(gfx, true);
-        gfx.tonemap = Tonemap {
+        gfx.tonemap = Tonemap::default()
             // `Look::FILM` is graded for it.
-            curve: TonemapCurve::Agx,
-            bloom_threshold: 1.5,
-            bloom_strength: 0.07,
-            ..Tonemap::default()
-        };
+            .with_curve(TonemapCurve::Agx)
+            .with_bloom_threshold(1.5)
+            .with_bloom_strength(0.07);
 
         Ok(Self {
             world,
@@ -399,36 +397,18 @@ impl EcsLand {
 /// Light from `lamp`, sky light, fog and the areas of the shadow maps, around `eye` looking
 /// `ahead`.
 fn light(gfx: &mut Graphics, eye: Vec3, ahead: Vec3, lamp: Vec3) {
-    let area = |radius: f32| DirectionalShadow {
-        center: (eye + ahead * radius * 0.7).to_array(),
-        radius,
-    };
+    let area =
+        |radius: f32| DirectionalShadow::new((eye + ahead * radius * 0.7).to_array(), radius);
     gfx.outer_shadows = vec![area(90.0), area(450.0)];
     let [r, g, b] = MIST;
-    gfx.lights = Lights {
-        ambient: Color::rgb(0.80, 0.90, 1.0),
-        ambient_intensity: 0.6,
-        directional: Some(DirectionalLight {
-            direction: lamp.to_array(),
-            color: Color::rgb(1.0, 0.95, 0.84),
-            intensity: 1.75,
-            shadow: Some(area(20.0)),
-        }),
-        points: Vec::new(),
-        sky: None,
-        environment: None,
-        probes: None,
-        occlusion: None,
-        fog: Some(Fog {
-            color: Color::rgb(r, g, b),
-            density: 0.0011,
-            height: Some(HeightFog {
-                base: 0.0,
-                falloff: 14.0,
-                density: 0.0012,
-            }),
-        }),
-    };
+    let sun = DirectionalLight::new(lamp.to_array(), Color::rgb(1.0, 0.95, 0.84), 1.75)
+        .with_shadow(area(20.0));
+    let fog = Fog::new(Color::rgb(r, g, b), 0.0011).with_height(HeightFog::new(0.0, 14.0, 0.0012));
+    gfx.lights = Lights::default()
+        .with_ambient(Color::rgb(0.80, 0.90, 1.0))
+        .with_ambient_intensity(0.6)
+        .with_directional(sun)
+        .with_fog(fog);
 }
 
 /// Woodland and meadows, in the order [`spot`] numbers them.
@@ -496,16 +476,14 @@ fn quality_arg() -> Quality {
 }
 
 fn main() -> Result<()> {
-    run::<EcsLand>(AppConfig {
-        title: "fauna: land run by sillyecs".into(),
-        width: 1600,
-        height: 1000,
-        msaa_samples: quality_arg().samples(),
-        depth_format: Some(wgpu::TextureFormat::Depth32Float),
-        // Keeps depth precise far out, so that leaves of far trees do not flicker.
-        reversed_z: true,
-        hdr: true,
-        max_frame_time: MAX_FRAME_TIME,
-        ..AppConfig::default()
-    })
+    run::<EcsLand>(
+        AppConfig::new("fauna: land run by sillyecs")
+            .with_size(1600, 1000)
+            .with_msaa_samples(quality_arg().samples())
+            .with_depth_format(wgpu::TextureFormat::Depth32Float)
+            // Keeps depth precise far out, so that leaves of far trees do not flicker.
+            .with_reversed_z(true)
+            .with_hdr(true)
+            .with_max_frame_time(MAX_FRAME_TIME),
+    )
 }

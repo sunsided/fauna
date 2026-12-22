@@ -318,10 +318,7 @@ impl Atmosphere {
         }
         let horizon = self.horizon();
         let [r, g, b] = horizon.to_array().map(srgb);
-        gfx.lights.fog = (!has_depth).then_some(Fog {
-            color: Color::rgb(r, g, b),
-            ..fog
-        });
+        gfx.lights.fog = (!has_depth).then_some(fog.with_color(Color::rgb(r, g, b)));
     }
 
     /// The [`Uniform`] for `daylight`, `clouds` and `fog` seen through the camera of `gfx`.

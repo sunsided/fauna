@@ -23,33 +23,32 @@ fn main() -> Result<()> {
     // Measuring needs the GPU's clock, and no waiting for the screen.
     let is_measuring = std::env::args().any(|arg| arg == "--measure");
     let args = args::Args::parse(std::env::args().skip(1));
-    let mut config = AppConfig {
-        vsync: !is_measuring,
-        preferred_features: if is_measuring {
+    let mut config = AppConfig::new(TITLE)
+        .with_vsync(!is_measuring)
+        .with_preferred_features(if is_measuring {
             meter::FEATURES
         } else {
             wgpu::Features::empty()
-        },
-        title: TITLE.into(),
-        width: 1600,
-        height: 1000,
+        })
+        .with_size(1600, 1000)
         // Changing the quality later does not change this.
-        msaa_samples: args.as_ref().map_or(4, args::Args::samples),
-        depth_format: Some(wgpu::TextureFormat::Depth32Float),
+        .with_msaa_samples(args.as_ref().map_or(4, args::Args::samples))
+        .with_depth_format(wgpu::TextureFormat::Depth32Float)
         // Keeps depth precise far out, so that leaves of far trees do not flicker.
-        reversed_z: true,
-        hdr: true,
-        canvas_id: Some("game".into()),
-        web_css_size: true,
+        .with_reversed_z(true)
+        .with_hdr(true)
+        .with_canvas_id("game".to_string())
+        .with_web_css_size(true)
         // Browsers on laptops with two GPUs can fail to show what the discrete one drew: the
         // canvas goes black and the device is lost. The browser's own GPU always can.
-        power_preference: if cfg!(target_arch = "wasm32") {
+        .with_power_preference(if cfg!(target_arch = "wasm32") {
             wgpu::PowerPreference::LowPower
         } else {
             wgpu::PowerPreference::HighPerformance
-        },
-        ..AppConfig::default()
-    };
+        })
+        // On a laptop whose display hangs off another GPU, the compositor holds swapchain
+        // images for a while; a third frame in flight keeps the GPU busy meanwhile.
+        .with_frame_latency(3);
     if args.as_ref().is_ok_and(|args| args.aa() == args::Aa::Dlaa) {
         dlaa(&mut config);
     }

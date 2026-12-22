@@ -532,19 +532,14 @@ impl Stage {
     ) -> (DirectionalShadow, Vec<DirectionalShadow>) {
         let eye = Vec3::from(gfx.camera3d.eye);
         let ahead = (Vec3::from(gfx.camera3d.target) - eye).normalize_or(Vec3::X);
-        let area = |radius: f32| DirectionalShadow {
-            center: (eye + ahead * radius * 0.7).to_array(),
-            radius,
-        };
+        let area =
+            |radius: f32| DirectionalShadow::new((eye + ahead * radius * 0.7).to_array(), radius);
         if is_vast {
             (area(20.0), vec![area(90.0), area(450.0)])
         } else {
             let radius = (self.size * 1.6).clamp(0.5, 60.0);
             (
-                DirectionalShadow {
-                    center: self.center.to_array(),
-                    radius,
-                },
+                DirectionalShadow::new(self.center.to_array(), radius),
                 Vec::new(),
             )
         }
@@ -562,14 +557,12 @@ impl Stage {
             .as_ref()
             .is_some_and(|s| s.finish == Finish::Pixel);
         self.has_sky = self.plants.settings.sky && !is_pixel;
-        gfx.tonemap = Tonemap {
-            exposure: self.plants.exposure(dt),
+        gfx.tonemap = Tonemap::default()
+            .with_exposure(self.plants.exposure(dt))
             // Sun, sky and lit leaves roll off to white instead of clipping to their hue.
-            curve: TonemapCurve::Agx,
-            bloom_threshold: 1.5,
-            bloom_strength: 0.07,
-            ..Tonemap::default()
-        };
+            .with_curve(TonemapCurve::Agx)
+            .with_bloom_threshold(1.5)
+            .with_bloom_strength(0.07);
         let [r, g, b] = self.mist;
         let is_vast = matches!(
             self.shown.as_ref().map(|s| s.scene),
@@ -590,30 +583,19 @@ impl Stage {
             let [r, g, b] = std::array::from_fn(|i| math::lerp(night[i], day_color[i], day));
             Color::rgb(r, g, b)
         };
-        gfx.lights = Lights {
-            ambient: mix([0.35, 0.45, 0.80], [0.80, 0.90, 1.0]),
-            ambient_intensity: if is_vast { 0.6 } else { 0.42 } * math::lerp(0.22, 1.0, day),
-            directional: Some(DirectionalLight {
-                direction: sky.daylight.lamp().to_array(),
-                color: mix([0.60, 0.70, 1.0], [1.0, 0.95, 0.84]),
-                intensity: math::lerp(0.35, 1.75, day) * sky.sunlight.max(0.0),
-                shadow: Some(shadow),
-            }),
-            points: Vec::new(),
-            sky: None,
-            environment: None,
-            probes: None,
-            occlusion: None,
-            fog: Some(Fog {
-                color: Color::rgb(r, g, b),
-                density,
-                height: Some(HeightFog {
-                    base: 0.0,
-                    falloff,
-                    density: mist,
-                }),
-            }),
-        };
+        let sun = DirectionalLight::new(
+            sky.daylight.lamp().to_array(),
+            mix([0.60, 0.70, 1.0], [1.0, 0.95, 0.84]),
+            math::lerp(0.35, 1.75, day) * sky.sunlight.max(0.0),
+        )
+        .with_shadow(shadow);
+        let fog =
+            Fog::new(Color::rgb(r, g, b), density).with_height(HeightFog::new(0.0, falloff, mist));
+        gfx.lights = Lights::default()
+            .with_ambient(mix([0.35, 0.45, 0.80], [0.80, 0.90, 1.0]))
+            .with_ambient_intensity(if is_vast { 0.6 } else { 0.42 } * math::lerp(0.22, 1.0, day))
+            .with_directional(sun)
+            .with_fog(fog);
         self.paint_sky(gfx, sky, haze);
     }
 

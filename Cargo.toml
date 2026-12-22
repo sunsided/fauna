@@ -10,7 +10,7 @@ authors = ["Markus Mayer"]
 repository = "https://github.com/sunsided/fauna"
 
 [workspace.dependencies]
-game-toolkit = { version = "0.20.1", default-features = false }
+game-toolkit = { version = "0.21", default-features = false }
 glam = "0.34"
 
 [workspace.lints.rust]
@@ -92,3 +92,13 @@ opt-level = 3
 
 [profile.release]
 lto = "thin"
+
+# The frame latency (#223) is on game-toolkit's main, not released yet. Drop this once 0.21.1 is out.
+[patch.crates-io]
+game-toolkit = { git = "https://github.com/sunsided/game-toolkit", rev = "79c4606d48b11bf27480633eb1408112639afe47" }
+game-toolkit-assets = { git = "https://github.com/sunsided/game-toolkit", rev = "79c4606d48b11bf27480633eb1408112639afe47" }
+game-toolkit-core = { git = "https://github.com/sunsided/game-toolkit", rev = "79c4606d48b11bf27480633eb1408112639afe47" }
+game-toolkit-ecs = { git = "https://github.com/sunsided/game-toolkit", rev = "79c4606d48b11bf27480633eb1408112639afe47" }
+game-toolkit-gfx = { git = "https://github.com/sunsided/game-toolkit", rev = "79c4606d48b11bf27480633eb1408112639afe47" }
+game-toolkit-input = { git = "https://github.com/sunsided/game-toolkit", rev = "79c4606d48b11bf27480633eb1408112639afe47" }
+game-toolkit-ui = { git = "https://github.com/sunsided/game-toolkit", rev = "79c4606d48b11bf27480633eb1408112639afe47" }
