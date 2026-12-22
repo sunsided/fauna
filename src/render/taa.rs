@@ -7,18 +7,27 @@
 //! The motion vectors follow the camera only over plants, so leaves in the wind blur a little.
 //! Where the toolkit has no motion vectors or depth (WebGL2), the effect passes the scene through
 //! and the camera holds still.
+//!
+//! It can also grade the picture on its way out ([`Taa::set_look`]), which spares the pass of a
+//! [`super::Grade`].
 
 use std::cell::Cell;
 use std::rc::Rc;
 
 use bytemuck::{Pod, Zeroable};
-use game_toolkit::prelude::{Camera3D, Graphics, PostEffect, PostPass, PostStage, wgpu};
+use game_toolkit::prelude::{
+    Camera3D, Graphics, PostEffect, PostEffectId, PostPass, PostStage, wgpu,
+};
 
+use super::grade::{Look, Uniform as LookUniform};
 use super::jitter::{Jitter, shift_for};
 use crate::math::float;
 
-/// The shader.
-const WGSL: &str = include_str!("../shaders/taa.wgsl");
+/// The shader, after the look it grades with.
+const WGSL: &str = concat!(
+    include_str!("../shaders/grade_look.wgsl"),
+    include_str!("../shaders/taa.wgsl")
+);
 
 /// The share of a new frame in the picture: lower is smoother and slower to follow change.
 const BLEND: f32 = 0.1;
@@ -27,6 +36,8 @@ const BLEND: f32 = 0.1;
 /// should smooth (the fog) and before those that only colour it (the grade), and leave the
 /// window with one sample per pixel.
 pub struct Taa {
+    /// The effect.
+    id: PostEffectId,
     /// What the effect and this handle share.
     shared: Rc<Shared>,
     /// Where in the pixel the next frame looks.
@@ -41,6 +52,8 @@ struct Shared {
     size: Cell<[u32; 2]>,
     /// Forget the frames before: the picture changed all at once.
     reset: Cell<bool>,
+    /// The look to grade the picture with, if any.
+    look: Cell<Option<Look>>,
 }
 
 impl Taa {
@@ -48,9 +61,10 @@ impl Taa {
     pub fn new(gfx: &mut Graphics) -> Self {
         let shared = Rc::new(Shared::default());
         let effect = TaaEffect::new(gfx.device(), Rc::clone(&shared));
-        gfx.add_post_effect(PostStage::Scene, effect);
+        let id = gfx.add_post_effect(PostStage::Scene, effect);
 
         Self {
+            id,
             shared,
             jitter: Jitter::default(),
         }
@@ -75,6 +89,21 @@ impl Taa {
     pub fn reset(&self) {
         self.shared.reset.set(true);
     }
+
+    /// Grade the picture with `look` on its way out, or not with `None`. Turn the
+    /// [`super::Grade`] off while it does.
+    pub fn set_look(&self, look: Option<Look>) {
+        self.shared.look.set(look);
+    }
+
+    /// Turn TAA on or off; off, the camera holds still. Pixel art wants its edges sharp.
+    pub fn set_enabled(&self, gfx: &mut Graphics, on: bool) {
+        if !on {
+            self.shared.size.set([0; 2]);
+            self.shared.reset.set(true);
+        }
+        gfx.set_post_effect_enabled(self.id, on);
+    }
 }
 
 /// The settings of the shader. Mirrors `Params` in `shaders/taa.wgsl`.
@@ -83,6 +112,8 @@ impl Taa {
 struct Params {
     /// Width and height in pixels, [`BLEND`], and 1 to start afresh.
     size_blend_reset: [f32; 4],
+    /// 1 to grade the picture.
+    grade: [f32; 4],
 }
 
 /// The effect behind a [`Taa`].
@@ -95,6 +126,10 @@ struct TaaEffect {
     layout: wgpu::BindGroupLayout,
     /// The [`Params`].
     params: wgpu::Buffer,
+    /// The look to grade with.
+    look: wgpu::Buffer,
+    /// Motion vectors of nothing moving, where the toolkit has none.
+    still: wgpu::TextureView,
     /// Filters the history.
     sampler: wgpu::Sampler,
     /// The pipeline and the history for the stage's size and format, once it ran.
@@ -128,19 +163,20 @@ impl TaaEffect {
             },
             count: None,
         };
+        let uniform = |binding| wgpu::BindGroupLayoutEntry {
+            binding,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty: wgpu::BindingType::Buffer {
+                ty: wgpu::BufferBindingType::Uniform,
+                has_dynamic_offset: false,
+                min_binding_size: None,
+            },
+            count: None,
+        };
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("fauna.taa"),
             entries: &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                    count: None,
-                },
+                uniform(0),
                 texture(1, false),
                 texture(2, false),
                 texture(3, true),
@@ -150,6 +186,7 @@ impl TaaEffect {
                     ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                     count: None,
                 },
+                uniform(5),
             ],
         });
 
@@ -160,12 +197,9 @@ impl TaaEffect {
                 source: wgpu::ShaderSource::Wgsl(WGSL.into()),
             }),
             layout,
-            params: device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("fauna.taa"),
-                size: size_of::<Params>() as u64,
-                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            }),
+            params: buffer(device, size_of::<Params>()),
+            look: buffer(device, size_of::<LookUniform>()),
+            still: still(device),
             sampler: device.create_sampler(&wgpu::SamplerDescriptor {
                 label: Some("fauna.taa"),
                 mag_filter: wgpu::FilterMode::Linear,
@@ -260,29 +294,34 @@ impl PostEffect for TaaEffect {
     }
 
     fn apply(&mut self, pass: &mut PostPass<'_>) {
-        let (Some(motion), Some(_)) = (pass.motion, pass.depth) else {
-            // No motion to follow: the camera holds still and the scene passes through.
-            self.shared.size.set([0; 2]);
-            copy(pass);
-            return;
-        };
-        self.shared.size.set(pass.size);
-        let reset = self.shared.reset.replace(false);
+        // Without motion to follow, the camera holds still and the scene passes through, graded.
+        let motion = pass.motion.filter(|_| pass.depth.is_some());
+        self.shared
+            .size
+            .set(if motion.is_some() { pass.size } else { [0; 2] });
+        let reset = self.shared.reset.replace(false) || motion.is_none();
         let is_fresh = self.prepare(pass);
-        let (params, layout, sampler) = (&self.params, &self.layout, &self.sampler);
-        let run = self.run.as_mut().expect("prepared above");
+        let motion = motion.unwrap_or(&self.still);
+        let look = self.shared.look.get();
         let size = pass.size.map(float);
         let fresh = if reset || is_fresh { 1.0 } else { 0.0 };
         let uniform = Params {
             size_blend_reset: [size[0], size[1], BLEND, fresh],
+            grade: [if look.is_some() { 1.0 } else { 0.0 }, 0.0, 0.0, 0.0],
         };
         pass.queue
-            .write_buffer(params, 0, bytemuck::bytes_of(&uniform));
+            .write_buffer(&self.params, 0, bytemuck::bytes_of(&uniform));
+        let graded = LookUniform::new(&look.unwrap_or(Look::NEUTRAL), pass.globals.time);
+        pass.queue
+            .write_buffer(&self.look, 0, bytemuck::bytes_of(&graded));
+        let (params, layout, sampler) = (&self.params, &self.layout, &self.sampler);
+        let run = self.run.as_mut().expect("prepared above");
         let (before, now) = (run.last, 1 - run.last);
         run.last = now;
 
         let history = &run.history[before];
-        let bind_group = bind_group(pass, layout, (params, sampler), (motion, history));
+        let buffers = [params, &self.look];
+        let bind_group = bind_group(pass, layout, (buffers, sampler), (motion, history));
         let target = |view| {
             Some(wgpu::RenderPassColorAttachment {
                 view,
@@ -308,12 +347,12 @@ impl PostEffect for TaaEffect {
     }
 }
 
-/// The group of the shader for `pass`: its `params` and `sampler`, and the `motion` vectors
-/// and `history` to read.
+/// The group of the shader for `pass`: its `params` and look, its `sampler`, and the `motion`
+/// vectors and `history` to read.
 fn bind_group(
     pass: &PostPass<'_>,
     layout: &wgpu::BindGroupLayout,
-    (params, sampler): (&wgpu::Buffer, &wgpu::Sampler),
+    ([params, look], sampler): ([&wgpu::Buffer; 2], &wgpu::Sampler),
     (motion, history): (&wgpu::TextureView, &wgpu::TextureView),
 ) -> wgpu::BindGroup {
     pass.device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -340,19 +379,41 @@ fn bind_group(
                 binding: 4,
                 resource: wgpu::BindingResource::Sampler(sampler),
             },
+            wgpu::BindGroupEntry {
+                binding: 5,
+                resource: look.as_entire_binding(),
+            },
         ],
     })
 }
 
-/// Copy the scene of `pass` to its output unchanged.
-fn copy(pass: &mut PostPass<'_>) {
-    pass.encoder.copy_texture_to_texture(
-        pass.input.texture().as_image_copy(),
-        pass.output.texture().as_image_copy(),
-        wgpu::Extent3d {
-            width: pass.size[0],
-            height: pass.size[1],
-            depth_or_array_layers: 1,
-        },
-    );
+/// A uniform buffer of `size` bytes.
+fn buffer(device: &wgpu::Device, size: usize) -> wgpu::Buffer {
+    device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("fauna.taa"),
+        size: size as u64,
+        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    })
+}
+
+/// Motion vectors of one pixel that holds still: the shader starts afresh where there are no
+/// others, so only the binding matters.
+fn still(device: &wgpu::Device) -> wgpu::TextureView {
+    device
+        .create_texture(&wgpu::TextureDescriptor {
+            label: Some("fauna.taa.still"),
+            size: wgpu::Extent3d {
+                width: 1,
+                height: 1,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rg16Float,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        })
+        .create_view(&wgpu::TextureViewDescriptor::default())
 }

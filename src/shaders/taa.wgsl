@@ -2,11 +2,14 @@
 // a fraction of a pixel, into its history, followed back along the motion vectors. The history is
 // held to the colours of the pixel's neighbours, so that what moves or comes into view leaves no
 // trail. Colours are weighed by their brightness (Karis 2014), so that one bright pixel does not
-// flicker through the average.
+// flicker through the average. Where the film grade is on, it grades the picture on its way out,
+// which spares a pass: `grade_look.wgsl` comes first. The history stays ungraded.
 
 struct Params {
     // width and height in pixels, the share of this frame in the blend, and 1 to start afresh
     size_blend_reset: vec4<f32>,
+    // 1 to grade the picture by `look`
+    grade: vec4<f32>,
 }
 
 @group(0) @binding(0) var<uniform> params: Params;
@@ -14,13 +17,13 @@ struct Params {
 @group(0) @binding(2) var motion: texture_2d<f32>;
 @group(0) @binding(3) var history: texture_2d<f32>;
 @group(0) @binding(4) var smooth_sampler: sampler;
+@group(0) @binding(5) var<uniform> look: Look;
 
 struct Out {
     @location(0) color: vec4<f32>,
     @location(1) history: vec4<f32>,
 }
 
-const LUMINANCE: vec3<f32> = vec3<f32>(0.2126, 0.7152, 0.0722);
 // How far the history may stray from the mean of the neighbours, in standard deviations.
 const SPREAD: f32 = 1.25;
 
@@ -135,7 +138,11 @@ fn fs_taa(@builtin(position) position: vec4<f32>) -> Out {
     }
 
     var out: Out;
-    out.color = vec4<f32>(color, now.a);
+    var shown = color;
+    if params.grade.x > 0.5 {
+        shown = graded(color, position.xy, params.size_blend_reset.xy);
+    }
+    out.color = vec4<f32>(shown, now.a);
     out.history = vec4<f32>(color, 1.0);
     return out;
 }

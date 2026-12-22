@@ -12,7 +12,10 @@ use super::atmosphere::full_screen;
 use crate::math::count;
 
 /// The shader.
-const WGSL: &str = include_str!("../shaders/grade.wgsl");
+const WGSL: &str = concat!(
+    include_str!("../shaders/grade_look.wgsl"),
+    include_str!("../shaders/grade.wgsl")
+);
 
 /// How a [`Grade`] changes the picture.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -73,10 +76,10 @@ impl Default for Look {
     }
 }
 
-/// Mirrors `Look` in `grade.wgsl`.
+/// Mirrors `Look` in `grade_look.wgsl`.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Pod, Zeroable)]
-struct Uniform {
+pub(super) struct Uniform {
     /// Exposure, contrast, saturation and soften.
     tone: [f32; 4],
     /// White balance and vignette.
@@ -89,7 +92,7 @@ struct Uniform {
 
 impl Uniform {
     /// The uniform for `look` at `time` seconds.
-    fn new(look: &Look, time: f32) -> Self {
+    pub(super) fn new(look: &Look, time: f32) -> Self {
         let with = |v: Vec3, w: f32| [v.x, v.y, v.z, w];
         Self {
             tone: [look.exposure, look.contrast, look.saturation, look.soften],

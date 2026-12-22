@@ -623,9 +623,15 @@ impl Stage {
             .as_ref()
             .is_some_and(|s| s.finish == Finish::Pixel);
         self.atmosphere.set_enabled(gfx, self.has_sky);
-        // Pixel art keeps the colours of its palette.
-        self.grade
-            .set_enabled(gfx, self.plants.settings.grade && !is_pixel);
+        // Pixel art keeps the colours of its palette, and its sharp edges. TAA grades on its
+        // way out, which spares the grade's own pass.
+        let grade = self.plants.settings.grade && !is_pixel;
+        if let Some(taa) = &self.taa {
+            taa.set_enabled(gfx, !is_pixel);
+            taa.set_look(grade.then(|| self.grade.look()));
+        }
+        let taa_grades = self.taa.is_some() && !is_pixel;
+        self.grade.set_enabled(gfx, grade && !taa_grades);
         self.occlusion
             .set_enabled(gfx, self.plants.settings.occlusion && !is_pixel);
         if let (true, Some(fog)) = (self.has_sky, gfx.lights.fog) {
