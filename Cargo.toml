@@ -62,7 +62,8 @@ serde = { version = "1", features = ["derive"], optional = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 # 6 is the last for wgpu 30.
-dlss_wgpu = { version = "6", optional = true }
+# 6.0.1 plus the choice of DLSS model, proposed in bevyengine/dlss_wgpu#43.
+dlss_wgpu = { git = "https://github.com/sunsided/dlss_wgpu", rev = "a3553f1170cd9fb88849420ac66c4bb0b0b237af", optional = true }
 log = { version = "0.4", optional = true }
 pollster = { version = "1", optional = true }
 uuid = { version = "1", optional = true }
@@ -102,5 +103,3 @@ game-toolkit-ecs = { git = "https://github.com/sunsided/game-toolkit", rev = "79
 game-toolkit-gfx = { git = "https://github.com/sunsided/game-toolkit", rev = "79c4606d48b11bf27480633eb1408112639afe47" }
 game-toolkit-input = { git = "https://github.com/sunsided/game-toolkit", rev = "79c4606d48b11bf27480633eb1408112639afe47" }
 game-toolkit-ui = { git = "https://github.com/sunsided/game-toolkit", rev = "79c4606d48b11bf27480633eb1408112639afe47" }
-# The DLSS model preset (bevyengine/dlss_wgpu PR pending), on top of 6.0.1 for wgpu 30.
-dlss_wgpu = { git = "https://github.com/sunsided/dlss_wgpu", rev = "a3553f1170cd9fb88849420ac66c4bb0b0b237af" }
