@@ -282,7 +282,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "parking_lot",
  "percent-encoding",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
  "wl-clipboard-rs",
  "x11rb",
 ]
@@ -1254,7 +1254,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
 dependencies = [
  "libc",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -1560,8 +1560,9 @@ dependencies = [
 
 [[package]]
 name = "game-toolkit"
-version = "0.21.0"
-source = "git+https://github.com/sunsided/game-toolkit?rev=79c4606d48b11bf27480633eb1408112639afe47#79c4606d48b11bf27480633eb1408112639afe47"
+version = "0.21.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8d48d460f9a735a8c94d3be61c7e8063e1b0b0e93b58b8787dba3763323c60dc"
 dependencies = [
  "anyhow",
  "game-toolkit-assets",
@@ -1575,8 +1576,9 @@ dependencies = [
 
 [[package]]
 name = "game-toolkit-assets"
-version = "0.21.0"
-source = "git+https://github.com/sunsided/game-toolkit?rev=79c4606d48b11bf27480633eb1408112639afe47#79c4606d48b11bf27480633eb1408112639afe47"
+version = "0.21.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2c2c58253c38d31757aae5b7fcb2820fa35fa37618acab95ea9f9f7a312db0e4"
 dependencies = [
  "anyhow",
  "js-sys",
@@ -1589,8 +1591,9 @@ dependencies = [
 
 [[package]]
 name = "game-toolkit-core"
-version = "0.21.0"
-source = "git+https://github.com/sunsided/game-toolkit?rev=79c4606d48b11bf27480633eb1408112639afe47#79c4606d48b11bf27480633eb1408112639afe47"
+version = "0.21.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "05ffcf63fa4306d1632dee649909f00510ecd569e6a690e0f7adc687fbbcf0b0"
 dependencies = [
  "anyhow",
  "game-toolkit-assets",
@@ -1609,16 +1612,18 @@ dependencies = [
 
 [[package]]
 name = "game-toolkit-ecs"
-version = "0.21.0"
-source = "git+https://github.com/sunsided/game-toolkit?rev=79c4606d48b11bf27480633eb1408112639afe47#79c4606d48b11bf27480633eb1408112639afe47"
+version = "0.21.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e6a22feb166bcf63c213a393ff8cbe1d3bbdae8685dd6b81705976683231820b"
 dependencies = [
  "sillyecs",
 ]
 
 [[package]]
 name = "game-toolkit-gfx"
-version = "0.21.0"
-source = "git+https://github.com/sunsided/game-toolkit?rev=79c4606d48b11bf27480633eb1408112639afe47#79c4606d48b11bf27480633eb1408112639afe47"
+version = "0.21.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "742ae3c2a8cb56240abbbaf05d47608651fc62267cfa5ebb9ee2676ed0f5285b"
 dependencies = [
  "accesskit",
  "accesskit_winit",
@@ -1636,8 +1641,9 @@ dependencies = [
 
 [[package]]
 name = "game-toolkit-input"
-version = "0.21.0"
-source = "git+https://github.com/sunsided/game-toolkit?rev=79c4606d48b11bf27480633eb1408112639afe47#79c4606d48b11bf27480633eb1408112639afe47"
+version = "0.21.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "700f6d4e09d803964cb6b6f76bb787056be2d05c2864389fe658bbf5d980452b"
 dependencies = [
  "log",
  "winit",
@@ -1645,8 +1651,9 @@ dependencies = [
 
 [[package]]
 name = "game-toolkit-ui"
-version = "0.21.0"
-source = "git+https://github.com/sunsided/game-toolkit?rev=79c4606d48b11bf27480633eb1408112639afe47#79c4606d48b11bf27480633eb1408112639afe47"
+version = "0.21.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "275297e70abdf7a0c3f1d4c6da3bf5579df1dd128496815dcf849b3f5f742e3e"
 dependencies = [
  "anyhow",
  "egui",
@@ -3584,7 +3591,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys 0.12.1",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -4027,7 +4034,7 @@ dependencies = [
  "getrandom",
  "once_cell",
  "rustix 1.1.6",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -4856,7 +4863,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
