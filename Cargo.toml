@@ -102,3 +102,5 @@ game-toolkit-ecs = { git = "https://github.com/sunsided/game-toolkit", rev = "79
 game-toolkit-gfx = { git = "https://github.com/sunsided/game-toolkit", rev = "79c4606d48b11bf27480633eb1408112639afe47" }
 game-toolkit-input = { git = "https://github.com/sunsided/game-toolkit", rev = "79c4606d48b11bf27480633eb1408112639afe47" }
 game-toolkit-ui = { git = "https://github.com/sunsided/game-toolkit", rev = "79c4606d48b11bf27480633eb1408112639afe47" }
+# The DLSS model preset (bevyengine/dlss_wgpu PR pending), on top of 6.0.1 for wgpu 30.
+dlss_wgpu = { git = "https://github.com/sunsided/dlss_wgpu", rev = "a3553f1170cd9fb88849420ac66c4bb0b0b237af" }

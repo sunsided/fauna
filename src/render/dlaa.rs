@@ -19,7 +19,9 @@ use std::sync::{Arc, Mutex};
 use dlss_wgpu::super_resolution::{
     DlssSuperResolution, DlssSuperResolutionExposure, DlssSuperResolutionRenderParameters,
 };
-use dlss_wgpu::{DlssFeatureFlags, DlssPerfQualityMode, DlssSdk, FeatureSupport};
+use dlss_wgpu::{
+    DlssFeatureFlags, DlssPerfQualityMode, DlssSdk, DlssSuperResolutionPreset, FeatureSupport,
+};
 use game_toolkit::prelude::{
     AppConfig, Camera3D, Graphics, PostEffect, PostPass, PostStage, Result, anyhow, wgpu,
 };
@@ -221,9 +223,12 @@ impl Run {
         if reversed_z {
             flags |= DlssFeatureFlags::InvertedDepth;
         }
-        let dlss = DlssSuperResolution::new(
+        // The CNN model: about 3 ms a frame cheaper than the transformer DLSS picks for DLAA (K)
+        // on an RTX 3050 at 1600x1000, and alike in a still picture.
+        let dlss = DlssSuperResolution::new_with_preset(
             pass.size,
             DlssPerfQualityMode::Dlaa,
+            DlssSuperResolutionPreset::E,
             flags,
             sdk,
             pass.device,
