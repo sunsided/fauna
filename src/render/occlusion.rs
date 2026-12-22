@@ -5,6 +5,9 @@
 //! ground, the leaves deep in a cluster, the ground under a fern. A [`PostStage::Scene`] effect,
 //! so it needs HDR and depth; without depth (WebGL2) it leaves the scene as it is.
 
+use std::cell::RefCell;
+use std::rc::Rc;
+
 use bytemuck::{Pod, Zeroable};
 use game_toolkit::prelude::{
     Graphics, PostEffect, PostEffectId, PostPass, PostStage, SceneCamera, wgpu,
@@ -40,15 +43,17 @@ struct Uniform {
 
 /// Ambient occlusion over the 3D scene.
 pub struct Occlusion {
-    /// The effect in the toolkit.
-    id: PostEffectId,
+    /// What it shares with its effect, and with the fog that may lay it over the scene.
+    core: Rc<RefCell<Core>>,
 }
 
 impl Occlusion {
     /// Ambient occlusion for `gfx`, added to its scene stage. Add it before [`Atmosphere`] so that
-    /// fog lies over it.
+    /// fog lies over it, and let the fog lay it over the scene with [`Atmosphere::shade_with`],
+    /// which spares a pass.
     ///
     /// [`Atmosphere`]: super::Atmosphere
+    /// [`Atmosphere::shade_with`]: super::Atmosphere::shade_with
     #[must_use]
     pub fn new(gfx: &mut Graphics) -> Self {
         let device = gfx.device();
@@ -62,144 +67,208 @@ impl Occlusion {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let effect = Effect {
+        let core = Rc::new(RefCell::new(Core {
+            id: None,
             layouts: [layout(device, true), layout(device, false)],
             module,
             uniform,
-            pipelines: None,
+            pipelines: [None, None],
             map: None,
             stand_in: None,
+            is_on: true,
+            is_lent: false,
+            has_map: false,
+        }));
+        let effect = Effect {
+            core: Rc::clone(&core),
         };
+        let id = gfx.add_post_effect(PostStage::Scene, effect);
+        core.borrow_mut().id = Some(id);
 
-        Self {
-            id: gfx.add_post_effect(PostStage::Scene, effect),
-        }
+        Self { core }
     }
 
     /// Turn it on or off.
     pub fn set_enabled(&self, gfx: &mut Graphics, on: bool) {
-        gfx.set_post_effect_enabled(self.id, on);
+        let mut core = self.core.borrow_mut();
+        core.is_on = on;
+        core.sync(gfx);
+    }
+
+    /// What the fog needs to lay it over the scene.
+    pub(super) fn core(&self) -> Rc<RefCell<Core>> {
+        Rc::clone(&self.core)
     }
 }
 
-/// The effect itself.
-struct Effect {
+/// The occlusion itself, shared by its handle, its effect and the fog that may lay it over the
+/// scene in its own pass.
+pub(super) struct Core {
+    /// The effect in the toolkit, once added.
+    id: Option<PostEffectId>,
     /// The shader.
     module: wgpu::ShaderModule,
     /// Group 0: the uniform and the depth; group 1: the scene and the half-size map.
     layouts: [wgpu::BindGroupLayout; 2],
     /// The [`Uniform`].
     uniform: wgpu::Buffer,
-    /// Made on the first run, for the stage's format: the half-size map, and laying it over.
-    pipelines: Option<[wgpu::RenderPipeline; 2]>,
+    /// Made on first use: drawing the half-size map, and laying it over the scene.
+    pipelines: [Option<wgpu::RenderPipeline>; 2],
     /// The half-size map and its size, made anew when the size changes.
     map: Option<(wgpu::TextureView, [u32; 2])>,
     /// A depth of one texel, bound where the stage has none.
     stand_in: Option<wgpu::TextureView>,
+    /// Whether it is on.
+    is_on: bool,
+    /// Whether the fog lays it over the scene, so that its own effect is off.
+    is_lent: bool,
+    /// Whether the last [`Self::draw_map`] drew a map.
+    has_map: bool,
 }
 
-impl PostEffect for Effect {
-    fn apply(&mut self, pass: &mut PostPass<'_>) {
+impl Core {
+    /// Let the fog lay it over the scene, while `lent`, or do it itself.
+    pub(super) fn lend(&mut self, gfx: &mut Graphics, lent: bool) {
+        self.is_lent = lent;
+        self.sync(gfx);
+    }
+
+    /// Run its own effect only when it is on and not lent to the fog.
+    fn sync(&self, gfx: &mut Graphics) {
+        if let Some(id) = self.id {
+            gfx.set_post_effect_enabled(id, self.is_on && !self.is_lent);
+        }
+    }
+
+    /// How dark the most hidden places get in the map, from 0 to 1: 0 when it is off or the
+    /// last [`Self::draw_map`] had no depth to draw it from.
+    pub(super) fn strength(&self) -> f32 {
+        if self.is_on && self.has_map {
+            STRENGTH
+        } else {
+            0.0
+        }
+    }
+
+    /// The half-size map: how much sky is left at each place, and its distance from the eye.
+    /// Call it after [`Self::draw_map`].
+    pub(super) fn map(&self) -> &wgpu::TextureView {
+        &self.map.as_ref().expect("drawn before").0
+    }
+
+    /// Draw the half-size map from the depth of `pass`, if it has depth and the occlusion is on.
+    /// Returns the bind group of the camera, for laying the map over the scene.
+    pub(super) fn draw_map(&mut self, pass: &mut PostPass<'_>) -> wgpu::BindGroup {
         let device = pass.device;
         let [width, height] = pass.size;
         let half = [width.div_ceil(2), height.div_ceil(2)];
         if self.map.as_ref().is_none_or(|(_, size)| *size != half) {
             self.map = Some((map(device, half), half));
         }
-        self.pipelines.get_or_insert_with(|| {
-            let layouts = [&self.layouts[0], &self.layouts[1]];
-            let none = wgpu::MultisampleState::default();
-            [
-                full_screen(
-                    device,
-                    &self.module,
-                    &layouts[..1],
-                    "fs_ao",
-                    MAP,
-                    none,
-                    None,
-                ),
-                full_screen(
-                    device,
-                    &self.module,
-                    &layouts,
-                    "fs_apply",
-                    pass.format,
-                    none,
-                    None,
-                ),
-            ]
-        });
         let camera = pass.camera.filter(|_| pass.depth.is_some());
-        let has_depth = camera.is_some();
+        self.has_map = self.is_on && camera.is_some();
         let uniform = uniform(camera);
         pass.queue
             .write_buffer(&self.uniform, 0, bytemuck::bytes_of(&uniform));
-
         if pass.depth.is_none() {
             self.stand_in.get_or_insert_with(|| stand_in(device));
         }
         let depth = pass.depth.or(self.stand_in.as_ref()).expect("made above");
-        let pipelines = self.pipelines.as_ref().expect("made above");
-        let [camera_group, scene_group] = self.groups(device, depth, pass.input);
-
-        if has_depth {
-            let (map, _) = self.map.as_ref().expect("made above");
-            let timestamp_writes = pass.pass_timestamps("fauna.occlusion");
-            let mut render = begin(pass.encoder, map, timestamp_writes);
-            render.set_pipeline(&pipelines[0]);
-            render.set_bind_group(0, &camera_group, &[]);
-            render.draw(0..3, 0..1);
-        }
-        let timestamp_writes = pass.pass_timestamps("fauna.occlusion.apply");
-        let mut render = begin(pass.encoder, pass.output, timestamp_writes);
-        render.set_pipeline(&pipelines[1]);
-        render.set_bind_group(0, &camera_group, &[]);
-        render.set_bind_group(1, &scene_group, &[]);
-        render.draw(0..3, 0..1);
-    }
-}
-
-impl Effect {
-    /// The bind groups of the camera with `depth`, and of the scene `input` with the map.
-    fn groups(
-        &self,
-        device: &wgpu::Device,
-        depth: &wgpu::TextureView,
-        input: &wgpu::TextureView,
-    ) -> [wgpu::BindGroup; 2] {
-        let (map, _) = self.map.as_ref().expect("made before");
-        let group = |layout, entries: &[wgpu::BindingResource<'_>]| {
-            let entries: Vec<_> = entries
-                .iter()
-                .enumerate()
-                .map(|(i, resource)| wgpu::BindGroupEntry {
-                    binding: crate::math::count(i),
-                    resource: resource.clone(),
-                })
-                .collect();
-            device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("fauna.occlusion"),
-                layout,
-                entries: &entries,
-            })
-        };
-        let camera_group = group(
-            &self.layouts[0],
+        let camera_group = self.group(
+            device,
+            0,
             &[
                 self.uniform.as_entire_binding(),
                 wgpu::BindingResource::TextureView(depth),
             ],
         );
-        let scene_group = group(
-            &self.layouts[1],
+        if self.has_map {
+            let pipeline = self.pipelines[0].get_or_insert_with(|| {
+                let none = wgpu::MultisampleState::default();
+                full_screen(
+                    device,
+                    &self.module,
+                    &[&self.layouts[0]],
+                    "fs_ao",
+                    MAP,
+                    none,
+                    None,
+                )
+            });
+            let (map, _) = self.map.as_ref().expect("made above");
+            let timestamp_writes = pass.pass_timestamps("fauna.occlusion");
+            let mut render = begin(pass.encoder, map, timestamp_writes);
+            render.set_pipeline(pipeline);
+            render.set_bind_group(0, &camera_group, &[]);
+            render.draw(0..3, 0..1);
+        }
+
+        camera_group
+    }
+
+    /// The bind group of `layout` with `entries`, numbered from 0.
+    fn group(
+        &self,
+        device: &wgpu::Device,
+        layout: usize,
+        entries: &[wgpu::BindingResource<'_>],
+    ) -> wgpu::BindGroup {
+        let entries: Vec<_> = entries
+            .iter()
+            .enumerate()
+            .map(|(i, resource)| wgpu::BindGroupEntry {
+                binding: crate::math::count(i),
+                resource: resource.clone(),
+            })
+            .collect();
+        device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("fauna.occlusion"),
+            layout: &self.layouts[layout],
+            entries: &entries,
+        })
+    }
+}
+
+/// The effect of its own, where the fog does not lay it over the scene.
+struct Effect {
+    /// The occlusion.
+    core: Rc<RefCell<Core>>,
+}
+
+impl PostEffect for Effect {
+    fn apply(&mut self, pass: &mut PostPass<'_>) {
+        let core = &mut *self.core.borrow_mut();
+        let camera_group = core.draw_map(pass);
+        let device = pass.device;
+        if core.pipelines[1].is_none() {
+            let layouts = [&core.layouts[0], &core.layouts[1]];
+            let none = wgpu::MultisampleState::default();
+            let pipeline = full_screen(
+                device,
+                &core.module,
+                &layouts,
+                "fs_apply",
+                pass.format,
+                none,
+                None,
+            );
+            core.pipelines[1] = Some(pipeline);
+        }
+        let scene_group = core.group(
+            device,
+            1,
             &[
-                wgpu::BindingResource::TextureView(input),
-                wgpu::BindingResource::TextureView(map),
+                wgpu::BindingResource::TextureView(pass.input),
+                wgpu::BindingResource::TextureView(core.map()),
             ],
         );
-
-        [camera_group, scene_group]
+        let pipeline = core.pipelines[1].as_ref().expect("made above");
+        let timestamp_writes = pass.pass_timestamps("fauna.occlusion.apply");
+        let mut render = begin(pass.encoder, pass.output, timestamp_writes);
+        render.set_pipeline(pipeline);
+        render.set_bind_group(0, &camera_group, &[]);
+        render.set_bind_group(1, &scene_group, &[]);
+        render.draw(0..3, 0..1);
     }
 }
 

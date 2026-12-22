@@ -226,6 +226,7 @@ impl Game for EcsLand {
         // Before the sky, so that the fog lies over it.
         let occlusion = Occlusion::new(gfx);
         let atmosphere = Atmosphere::new(gfx);
+        atmosphere.shade_with(gfx, &occlusion);
         atmosphere.set_enabled(gfx, true);
         gfx.tonemap = Tonemap {
             // `Look::FILM` is graded for it.

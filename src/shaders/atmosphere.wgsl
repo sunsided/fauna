@@ -439,6 +439,29 @@ fn fog_amount(world: vec3<f32>) -> f32 {
 
 @group(1) @binding(0) var scene: texture_2d<f32>;
 @group(1) @binding(1) var depth: texture_2d<f32>;
+// The ambient occlusion at half size, from `occlusion.wgsl`: how much sky is left, and the
+// distance from the eye.
+@group(1) @binding(4) var half_ao: texture_2d<f32>;
+// x: how dark the most hidden places get, from 0 to 1; 0 for no occlusion.
+@group(1) @binding(5) var<uniform> shade: vec4<f32>;
+
+// How much light the occlusion leaves the pixel `at`, `far` metres from the eye: the half-size map
+// blurred where its distance is about the same, as `fs_apply` in `occlusion.wgsl` does.
+fn occlusion_at(at: vec2<i32>, far: f32) -> f32 {
+    let half_size = vec2<i32>(textureDimensions(half_ao)) - 1;
+    let middle = at / 2;
+    var sum = 0.0;
+    var weights = 0.0;
+    for (var i = 0; i < 9; i++) {
+        let p = clamp(middle + vec2<i32>(i % 3 - 1, i / 3 - 1), vec2<i32>(0), half_size);
+        let v = textureLoad(half_ao, p, 0);
+        let w = 1.0 - smoothstep(0.0, 0.08, abs(v.g - far) / max(far, 0.1));
+        sum += v.r * w;
+        weights += w;
+    }
+    let left = select(1.0, sum / weights, weights > 1e-3);
+    return mix(1.0, left, shade.x);
+}
 
 // Whether depth `d` is the clear value, where only the sky is.
 fn is_sky(d: f32) -> bool {
@@ -502,6 +525,11 @@ fn shafts(at: vec2<i32>, ndc: vec2<f32>) -> f32 {
 fn fs_fog(in: FullOut) -> @location(0) vec4<f32> {
     let at = vec2<i32>(in.clip.xy);
     var color = textureLoad(scene, at, 0);
+    if shade.x > 0.0 {
+        let d = textureLoad(depth, at, 0).x;
+        let far = distance(unproject(in.ndc, d), air.eye.xyz);
+        color = vec4<f32>(color.rgb * occlusion_at(at, far), color.a);
+    }
     if air.disc.w < 0.5 {
         return color;
     }

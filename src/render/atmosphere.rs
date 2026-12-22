@@ -5,7 +5,7 @@
 //! the scene effects get no depth (WebGL2, or without HDR), the fog of the shaders takes its
 //! place, in the colour of the horizon.
 
-use std::cell::{Cell, RefCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::rc::Rc;
 
 use bytemuck::{Pod, Zeroable};
@@ -17,6 +17,7 @@ use glam::{Vec2, Vec3};
 
 use self::cloud_pass::CloudPass;
 use self::view::SkyView;
+use super::occlusion::{self, Occlusion};
 use crate::math::{self, count, float};
 use crate::seed::{Key, Purpose, Seed};
 use crate::sky::{Daylight, LUMINANCE, Light};
@@ -215,6 +216,8 @@ pub struct Atmosphere {
     fog: PostEffectId,
     /// Whether the fog effect got depth on its last run; `None` before its first.
     has_depth: Rc<Cell<Option<bool>>>,
+    /// The ambient occlusion the fog lays over the scene, once [`Self::shade_with`] gave it.
+    shade: Rc<OnceCell<Rc<RefCell<occlusion::Core>>>>,
     /// The daylight the sky view shows.
     shown: Option<Daylight>,
     /// The light of the scene, for about the daylight shown.
@@ -251,6 +254,7 @@ impl Atmosphere {
             gfx.depth_stencil(),
         );
         let has_depth = Rc::new(Cell::new(None));
+        let shade = Rc::new(OnceCell::new());
         let picture = Rc::new(RefCell::new(clouds.picture()));
         let effect = FogEffect {
             module,
@@ -261,6 +265,13 @@ impl Atmosphere {
             has_depth: Rc::clone(&has_depth),
             stand_in: None,
             clouds: Rc::clone(&picture),
+            shade: Rc::clone(&shade),
+            strength: device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("fauna.fog.shade"),
+                size: 16,
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            }),
         };
         let fog = gfx.add_post_effect(PostStage::Scene, effect);
 
@@ -273,6 +284,7 @@ impl Atmosphere {
             sky,
             fog,
             has_depth,
+            shade,
             shown: None,
             summary: None,
             overcast: 0.0,
@@ -384,7 +396,20 @@ impl Atmosphere {
     /// Turn the fog effect on or off, for scenes without this sky.
     /// Where the scene stage gives no depth, the effect stays off after its first run.
     pub fn set_enabled(&self, gfx: &mut Graphics, on: bool) {
-        gfx.set_post_effect_enabled(self.fog, on && self.has_depth.get() != Some(false));
+        let on = on && self.has_depth.get() != Some(false);
+        gfx.set_post_effect_enabled(self.fog, on);
+        if let Some(shade) = self.shade.get() {
+            shade.borrow_mut().lend(gfx, on);
+        }
+    }
+
+    /// Lay `occlusion` over the scene in the fog's pass, while the fog is on, which spares the
+    /// occlusion a pass of its own. Call it once, after making both; later calls change nothing.
+    pub fn shade_with(&self, gfx: &mut Graphics, occlusion: &Occlusion) {
+        let core = occlusion.core();
+        if self.shade.set(Rc::clone(&core)).is_ok() {
+            core.borrow_mut().lend(gfx, true);
+        }
     }
 
     /// The light of the sun after the air, linear.
@@ -460,6 +485,10 @@ struct FogEffect {
     stand_in: Option<wgpu::TextureView>,
     /// The picture of the clouds and its sampler: pixels on the edge of the sky fade into them.
     clouds: Rc<RefCell<(wgpu::TextureView, wgpu::Sampler)>>,
+    /// The ambient occlusion to lay over the scene first, if any.
+    shade: Rc<OnceCell<Rc<RefCell<occlusion::Core>>>>,
+    /// How dark the occlusion makes the most hidden places, for the shader.
+    strength: wgpu::Buffer,
 }
 
 impl PostEffect for FogEffect {
@@ -467,12 +496,13 @@ impl PostEffect for FogEffect {
         self.has_depth.set(Some(pass.depth.is_some()));
         let device = pass.device;
         // Without depth the shaders fog the scene, and the uniform tells this one to pass it on.
-        let depth = match pass.depth {
-            Some(depth) => depth,
-            None => self.stand_in.get_or_insert_with(|| stand_in(device)),
-        };
-        let pipeline = self.pipeline.get_or_insert_with(|| {
-            full_screen(
+        if self.stand_in.is_none() {
+            self.stand_in = Some(stand_in(device));
+        }
+        let stand_in = self.stand_in.as_ref().expect("made above");
+        let depth = pass.depth.unwrap_or(stand_in);
+        if self.pipeline.is_none() {
+            self.pipeline = Some(full_screen(
                 device,
                 &self.module,
                 &[&self.layout, &self.scene_layout],
@@ -480,31 +510,22 @@ impl PostEffect for FogEffect {
                 pass.format,
                 wgpu::MultisampleState::default(),
                 None,
-            )
+            ));
+        }
+        // The occlusion's map, or the stand-in depth with no strength.
+        let mut shade = self.shade.get().map(|core| core.borrow_mut());
+        let strength = shade.as_deref_mut().map_or(0.0, |core| {
+            core.draw_map(pass);
+            core.strength()
         });
-        let (clouds, sampler) = &*self.clouds.borrow();
-        let scene = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("fauna.fog"),
-            layout: &self.scene_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(pass.input),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(depth),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: wgpu::BindingResource::TextureView(clouds),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 3,
-                    resource: wgpu::BindingResource::Sampler(sampler),
-                },
-            ],
-        });
+        pass.queue.write_buffer(
+            &self.strength,
+            0,
+            bytemuck::cast_slice(&[strength, 0.0, 0.0, 0.0]),
+        );
+        let map = shade.as_deref().map_or(stand_in, occlusion::Core::map);
+        let scene = self.scene_group(pass, depth, map);
+        let pipeline = self.pipeline.as_ref().expect("made above");
         let mut render = pass.encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("fauna.fog"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -525,6 +546,48 @@ impl PostEffect for FogEffect {
         render.set_bind_group(0, &self.bind_group, &[]);
         render.set_bind_group(1, &scene, &[]);
         render.draw(0..3, 0..1);
+    }
+}
+
+impl FogEffect {
+    /// Group 1 for `pass`: the scene with its `depth`, the clouds, and the occlusion's `map`.
+    fn scene_group(
+        &self,
+        pass: &PostPass<'_>,
+        depth: &wgpu::TextureView,
+        map: &wgpu::TextureView,
+    ) -> wgpu::BindGroup {
+        let (clouds, sampler) = &*self.clouds.borrow();
+        pass.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("fauna.fog"),
+            layout: &self.scene_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(pass.input),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(depth),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::TextureView(clouds),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: wgpu::BindingResource::Sampler(sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 4,
+                    resource: wgpu::BindingResource::TextureView(map),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 5,
+                    resource: self.strength.as_entire_binding(),
+                },
+            ],
+        })
     }
 }
 
@@ -748,7 +811,23 @@ fn scene_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
     };
     device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("fauna.fog"),
-        entries: &[texture(0), texture(1), clouds, sampler],
+        entries: &[
+            texture(0),
+            texture(1),
+            clouds,
+            sampler,
+            texture(4),
+            wgpu::BindGroupLayoutEntry {
+                binding: 5,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            },
+        ],
     })
 }
 

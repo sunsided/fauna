@@ -179,6 +179,8 @@ impl Stage {
         // Before the sky, so that the fog lies over it.
         let occlusion = Occlusion::new(gfx);
         let atmosphere = Atmosphere::new(gfx);
+        // The fog lays the occlusion over the scene, which spares a pass.
+        atmosphere.shade_with(gfx, &occlusion);
         #[cfg(all(feature = "dlss", not(target_arch = "wasm32")))]
         let dlaa = fauna::render::Dlaa::new(gfx);
         let taa = taa.then(|| Taa::new(gfx));
