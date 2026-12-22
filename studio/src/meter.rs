@@ -187,7 +187,9 @@ impl Meter {
             .collect();
         passes.sort_by(|a, b| b.1.total_cmp(&a.1));
         let all: f32 = passes.iter().map(|p| p.1).sum();
-        let lines = passes.iter().map(|(label, ms)| format!("\n  {ms:6.2} ms  {label}"));
+        let lines = passes
+            .iter()
+            .map(|(label, ms)| format!("\n  {ms:6.2} ms  {label}"));
 
         format!("\nRender passes, {all:.2} ms:") + &lines.collect::<String>()
     }

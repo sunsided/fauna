@@ -82,10 +82,8 @@ impl Canvas {
         let size = self.size;
         for (i, texel) in (0..).zip(&mut self.texels) {
             if photo.size < size {
-                let seen = photo.between(
-                    super::middle(i % size, size),
-                    super::middle(i / size, size),
-                );
+                let seen =
+                    photo.between(super::middle(i % size, size), super::middle(i / size, size));
                 *texel = detail.lay(*texel, seen);
                 continue;
             }

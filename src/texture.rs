@@ -296,7 +296,10 @@ mod tests {
 
         for c in (0..both.color[0].len()).step_by(4 * 97).take(32) {
             let color = math::lerp(f32::from(painted.color[0][c]) / 255.0, grey, PHOTO_HUE);
-            assert!((f32::from(both.color[0][c]) - color * 255.0).abs() <= 1.5, "colour {c}");
+            assert!(
+                (f32::from(both.color[0][c]) - color * 255.0).abs() <= 1.5,
+                "colour {c}"
+            );
         }
     }
 
