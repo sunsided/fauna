@@ -4,8 +4,8 @@ mod land;
 mod props;
 
 use fauna::math;
-use fauna::render::LawnId;
 use fauna::render::scatter;
+use fauna::render::{LawnId, Taa};
 use fauna::species::{self, Habit};
 use fauna::{
     Atmosphere, Biome, Clouds, Daylight, Field, Finish, Grade, Groundwork, Host, Landscape, Look,
@@ -157,11 +157,13 @@ pub struct Stage {
     /// Edges smoothed over frames, after the fog and before the grade, where it is on.
     #[cfg(all(feature = "dlss", not(target_arch = "wasm32")))]
     dlaa: Option<fauna::render::Dlaa>,
+    /// Edges smoothed over frames by TAA, where it was asked for.
+    taa: Option<Taa>,
 }
 
 impl Stage {
-    /// An empty stage.
-    pub fn new(gfx: &mut Graphics) -> Self {
+    /// An empty stage, with TAA if `taa`.
+    pub fn new(gfx: &mut Graphics, taa: bool) -> Self {
         let ground = props::ground();
         let props = [
             props::wall(),
@@ -179,11 +181,13 @@ impl Stage {
         let atmosphere = Atmosphere::new(gfx);
         #[cfg(all(feature = "dlss", not(target_arch = "wasm32")))]
         let dlaa = fauna::render::Dlaa::new(gfx);
+        let taa = taa.then(|| Taa::new(gfx));
         Self {
             occlusion,
             atmosphere,
             #[cfg(all(feature = "dlss", not(target_arch = "wasm32")))]
             dlaa,
+            taa,
             grade: Grade::new(gfx, Look::FILM),
             has_sky: false,
             drift: Vec2::ZERO,
@@ -209,15 +213,16 @@ impl Stage {
         }
     }
 
-    /// Move the camera of `gfx` by this frame's fraction of a pixel, where DLAA is on. Call it
-    /// every frame, once the camera is in place.
+    /// Move the camera of `gfx` by this frame's fraction of a pixel, where DLAA or TAA is on.
+    /// Call it every frame, once the camera is in place.
     pub fn jitter(&mut self, gfx: &mut Graphics) {
         #[cfg(all(feature = "dlss", not(target_arch = "wasm32")))]
         if let Some(dlaa) = &mut self.dlaa {
             dlaa.jitter(&mut gfx.camera3d);
         }
-        #[cfg(not(all(feature = "dlss", not(target_arch = "wasm32"))))]
-        let _ = (self, gfx);
+        if let Some(taa) = &mut self.taa {
+            taa.jitter(&mut gfx.camera3d);
+        }
     }
 
     /// Show `request`. Does nothing if that is already there. Returns whether something changed.
@@ -228,6 +233,9 @@ impl Stage {
         #[cfg(all(feature = "dlss", not(target_arch = "wasm32")))]
         if let Some(dlaa) = &self.dlaa {
             dlaa.reset();
+        }
+        if let Some(taa) = &self.taa {
+            taa.reset();
         }
 
         self.plants.set_finish(request.finish);

@@ -91,7 +91,7 @@ impl Game for App {
             moonlight: args.moonlight,
             quality: args.quality,
         };
-        let mut stage = Stage::new(&mut ctx.gfx);
+        let mut stage = Stage::new(&mut ctx.gfx, args.aa() == crate::args::Aa::Taa);
         stage.show(&mut ctx.gfx, &request(&controls));
         stage.plants.settings.set_quality(args.quality);
         stage.plants.settings.level = args.level;

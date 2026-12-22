@@ -25,16 +25,13 @@ use game_toolkit::prelude::{
 };
 use uuid::Uuid;
 
-use crate::math::float;
+use super::jitter::{Jitter, shift_for};
 
 /// Tells NVIDIA's library which program this is.
 const PROJECT_ID: Uuid = Uuid::from_u128(0x6a1e_93f2_4c0d_4b7e_9d55_f0a7_31c8_e2b4);
 
 /// The PCI vendor id of NVIDIA.
 const NVIDIA: u32 = 0x10de;
-
-/// Frames until the jitter repeats: 8 for DLSS without upscaling.
-const PHASES: u32 = 8;
 
 /// How many pixels the picture moves per pixel of jitter that DLSS is told about. Measured: on a
 /// still wall, +1 comes closest to the same frame with 4 samples per pixel, and -1 farthest.
@@ -127,8 +124,8 @@ fn probe() -> Result<()> {
 pub struct Dlaa {
     /// What the effect and this handle share.
     shared: Rc<Shared>,
-    /// Frames drawn, for the jitter.
-    frame: u32,
+    /// Moves the camera by a fraction of a pixel each frame.
+    jitter: Jitter,
 }
 
 /// What a [`Dlaa`] and its effect share.
@@ -161,7 +158,10 @@ impl Dlaa {
         gfx.add_post_effect(PostStage::Scene, effect);
         log::info!("DLAA is on");
 
-        Some(Self { shared, frame: 0 })
+        Some(Self {
+            shared,
+            jitter: Jitter::default(),
+        })
     }
 
     /// Move `camera` by this frame's fraction of a pixel. Call it every frame, once the camera
@@ -176,10 +176,7 @@ impl Dlaa {
             self.shared.jitter.set([0.0; 2]);
             return;
         }
-        self.frame = self.frame.wrapping_add(1);
-        // Halton from 1: index 0 would be the corner of the pixel on every axis.
-        let i = self.frame % PHASES + 1;
-        let jitter = [halton(i, 2) - 0.5, halton(i, 3) - 0.5];
+        let jitter = self.jitter.next();
         self.shared.jitter.set(jitter);
         camera.shift = shift_for(camera, jitter.map(|j| j * PICTURE_PER_JITTER), size);
     }
@@ -189,41 +186,6 @@ impl Dlaa {
     pub fn reset(&self) {
         self.shared.reset.set(true);
     }
-}
-
-/// Element `i` of the Halton sequence of `base`, from 0 to 1.
-fn halton(mut i: u32, base: u32) -> f32 {
-    let mut fraction = 1.0;
-    let mut result = 0.0;
-    while i > 0 {
-        fraction /= float(base);
-        result += fraction * float(i % base);
-        i /= base;
-    }
-    result
-}
-
-/// The lens shift that moves the picture of `camera`, `size` pixels large, by `by` pixels (right
-/// and down). The picture moves in proportion to the shift, and the target stays where it is in
-/// the view, so the move of the target for a shift of one tells the scale.
-fn shift_for(camera: &Camera3D, by: [f32; 2], size: [u32; 2]) -> [f32; 2] {
-    let size = size.map(float);
-    let mut probe = *camera;
-    probe.shift = [0.0; 2];
-    let centre = probe.world_to_screen(probe.target, size);
-    probe.shift = [1.0; 2];
-    let moved = probe.world_to_screen(probe.target, size);
-    let (Some(centre), Some(moved)) = (centre, moved) else {
-        return [0.0; 2];
-    };
-    [0, 1].map(|axis| {
-        let scale = moved[axis] - centre[axis];
-        if scale.abs() > f32::EPSILON {
-            by[axis] / scale
-        } else {
-            0.0
-        }
-    })
 }
 
 /// The effect behind a [`Dlaa`].
@@ -402,48 +364,4 @@ fn copy(
             depth_or_array_layers: 1,
         },
     );
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn halton_fills_the_pixel_evenly() {
-        assert!((halton(1, 2) - 0.5).abs() < 1e-6);
-        assert!((halton(2, 3) - 2.0 / 3.0).abs() < 1e-6);
-        let points: Vec<_> = (1..=PHASES).map(|i| [halton(i, 2), halton(i, 3)]).collect();
-        // Every quarter of the pixel gets two of the eight points.
-        for quarter in 0..4 {
-            let inside = points
-                .iter()
-                .filter(|[x, y]| (*x >= 0.5) == (quarter & 1 == 1) && (*y >= 0.5) == (quarter >= 2))
-                .count();
-            assert_eq!(inside, 2, "quarter {quarter}");
-        }
-    }
-
-    #[test]
-    fn the_shift_moves_the_picture_by_the_pixels_asked_for() {
-        let mut camera = Camera3D::new(1.6);
-        camera.eye = [3.0, 2.0, 5.0];
-        camera.target = [0.0, 1.0, 0.0];
-        let size = [1600, 1000];
-        let place = [0.4, 1.3, -0.2];
-        let before = camera
-            .world_to_screen(place, [1600.0, 1000.0])
-            .expect("in view");
-        camera.shift = shift_for(&camera, [0.25, -0.4], size);
-        let after = camera
-            .world_to_screen(place, [1600.0, 1000.0])
-            .expect("in view");
-        assert!(
-            (after[0] - before[0] - 0.25).abs() < 1e-3,
-            "{before:?} {after:?}"
-        );
-        assert!(
-            (after[1] - before[1] + 0.4).abs() < 1e-3,
-            "{before:?} {after:?}"
-        );
-    }
 }

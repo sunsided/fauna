@@ -56,8 +56,8 @@ pub struct Args {
     pub screenshot: Option<PathBuf>,
     /// How much the plants may cost.
     pub quality: Quality,
-    /// Smooth edges with DLAA instead of several samples per pixel; `None` for DLAA at ultra.
-    pub dlaa: Option<bool>,
+    /// How to smooth edges; `None` for the default of the quality ([`Self::aa`]).
+    pub aa: Option<Aa>,
     /// The time of day, in hours from midnight.
     pub hour: f32,
     /// How far the whole sky is turned around, in degrees.
@@ -90,7 +90,7 @@ impl Default for Args {
             moonlight: 1.0,
             screenshot: None,
             quality: Quality::default(),
-            dlaa: None,
+            aa: None,
             hour: 14.0,
             turn: 98.0,
         }
@@ -137,7 +137,7 @@ impl Args {
                 "--moonlight" => parsed.moonlight = value()?.parse()?,
                 "--screenshot" => parsed.screenshot = Some(value()?.into()),
                 "--quality" => parsed.quality = quality(&value()?)?,
-                "--aa" => parsed.dlaa = Some(dlaa(&value()?)?),
+                "--aa" => parsed.aa = Some(aa(&value()?)?),
                 _ => anyhow::bail!("unknown option {option}"),
             }
         }
@@ -146,19 +146,47 @@ impl Args {
     }
 }
 
+/// How edges are smoothed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Aa {
+    /// Several samples per pixel, as many as the quality gives ([`Quality::samples`]).
+    Msaa,
+    /// Several frames gathered into one: one sample per pixel, at a fraction of the cost.
+    Taa,
+    /// NVIDIA's DLAA, where the computer can; else several samples per pixel.
+    Dlaa,
+}
+
 impl Args {
-    /// Whether to smooth edges with DLAA, where the computer can.
-    pub fn wants_dlaa(&self) -> bool {
-        self.dlaa.unwrap_or(self.quality == Quality::Ultra)
+    /// How to smooth edges: as asked, else TAA from medium quality up. In the browser, where
+    /// WebGL2 has no motion vectors for TAA, several samples per pixel.
+    pub fn aa(&self) -> Aa {
+        self.aa.unwrap_or(
+            if self.quality == Quality::Low || cfg!(target_arch = "wasm32") {
+                Aa::Msaa
+            } else {
+                Aa::Taa
+            },
+        )
+    }
+
+    /// The samples per pixel for the window.
+    pub fn samples(&self) -> u32 {
+        match self.aa() {
+            Aa::Taa => 1,
+            // DLAA sets its own where it can.
+            Aa::Msaa | Aa::Dlaa => self.quality.samples(),
+        }
     }
 }
 
-/// Whether the antialiasing called `name` is DLAA.
-fn dlaa(name: &str) -> Result<bool> {
+/// The antialiasing called `name`.
+fn aa(name: &str) -> Result<Aa> {
     match name.to_lowercase().as_str() {
-        "dlaa" => Ok(true),
-        "msaa" => Ok(false),
-        _ => anyhow::bail!("no antialiasing {name}; there are msaa and dlaa"),
+        "msaa" => Ok(Aa::Msaa),
+        "taa" => Ok(Aa::Taa),
+        "dlaa" => Ok(Aa::Dlaa),
+        _ => anyhow::bail!("no antialiasing {name}; there are msaa, taa and dlaa"),
     }
 }
 
@@ -214,12 +242,14 @@ mod tests {
         );
         assert_eq!(args.yaw, Some(-30.0));
         assert_eq!(args.quality, Quality::Ultra);
-        assert!(args.wants_dlaa());
+        assert_eq!((args.aa(), args.samples()), (Aa::Taa, 1));
         let msaa = Args::parse("--quality ultra --aa MSAA".split(' ').map(String::from));
-        assert!(!msaa.expect("valid options").wants_dlaa());
+        let msaa = msaa.expect("valid options");
+        assert_eq!((msaa.aa(), msaa.samples()), (Aa::Msaa, 4));
         let dlaa = Args::parse("--aa dlaa".split(' ').map(String::from));
-        assert!(dlaa.expect("valid options").wants_dlaa());
-        assert!(!Args::default().wants_dlaa());
+        assert_eq!(dlaa.expect("valid options").aa(), Aa::Dlaa);
+        let low = Args::parse("--quality low".split(' ').map(String::from));
+        assert_eq!(low.expect("valid options").aa(), Aa::Msaa);
         assert!(Args::parse("--aa fxaa".split(' ').map(String::from)).is_err());
         assert!(Args::parse(["--seed".into()].into_iter()).is_err());
         assert!(Args::parse(["--tree".into()].into_iter()).is_err());

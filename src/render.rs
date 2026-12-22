@@ -17,12 +17,14 @@ mod floor;
 mod grade;
 mod grass;
 mod impostor;
+mod jitter;
 mod landscape;
 mod look;
 mod mesh;
 mod occlusion;
 mod photo;
 mod pipeline;
+mod taa;
 
 use std::collections::BTreeMap;
 
@@ -52,6 +54,7 @@ use look::Looks;
 use mesh::GpuMesh;
 pub use occlusion::Occlusion;
 use pipeline::{Layouts, Pipelines};
+pub use taa::Taa;
 
 use crate::horizon::{Hill, Horizon};
 use crate::land::Placement;

@@ -34,7 +34,7 @@ fn main() -> Result<()> {
         width: 1600,
         height: 1000,
         // Changing the quality later does not change this.
-        msaa_samples: args.as_ref().map_or(4, |args| args.quality.samples()),
+        msaa_samples: args.as_ref().map_or(4, args::Args::samples),
         depth_format: Some(wgpu::TextureFormat::Depth32Float),
         // Keeps depth precise far out, so that leaves of far trees do not flicker.
         reversed_z: true,
@@ -50,7 +50,7 @@ fn main() -> Result<()> {
         },
         ..AppConfig::default()
     };
-    if args.as_ref().is_ok_and(args::Args::wants_dlaa) {
+    if args.as_ref().is_ok_and(|args| args.aa() == args::Aa::Dlaa) {
         dlaa(&mut config);
     }
     run::<app::App>(config)

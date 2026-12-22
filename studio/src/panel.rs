@@ -458,7 +458,7 @@ fn tape(ui: &Ui, at: Pos2) {
         .add(egui::Shape::convex_polygon(corners, color, Stroke::NONE));
 }
 
-/// The quality: how much the plants may cost. The samples per pixel follow it only at start.
+/// The quality: how much the plants may cost. How edges are smoothed is chosen only at start.
 fn quality(ui: &mut Ui, controls: &mut Controls, settings: &mut Settings) {
     heading(ui, "Quality");
     let chosen = Quality::ALL
@@ -470,13 +470,8 @@ fn quality(ui: &mut Ui, controls: &mut Controls, settings: &mut Settings) {
         controls.quality = quality;
         settings.set_quality(quality);
     }
-    let edges = if quality.samples() > 1 {
-        "Smooth leaf edges"
-    } else {
-        "Sharp leaf edges"
-    };
     ui.label(
-        egui::RichText::new(format!("{edges}: start with --quality to change them"))
+        egui::RichText::new("Leaf edges: start with --aa or --quality to change them")
             .small()
             .weak(),
     );
