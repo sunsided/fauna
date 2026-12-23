@@ -400,10 +400,13 @@ fn light(gfx: &mut Graphics, eye: Vec3, ahead: Vec3, lamp: Vec3) {
     let area =
         |radius: f32| DirectionalShadow::new((eye + ahead * radius * 0.7).to_array(), radius);
     // The outer maps at half resolution: they are wide, and their leaves many.
-    gfx.outer_shadows = vec![area(90.0).with_resolution(0.5), area(450.0).with_resolution(0.5)];
+    gfx.outer_shadows = vec![
+        area(90.0).with_resolution(0.5),
+        area(450.0).with_resolution(0.5),
+    ];
     let [r, g, b] = MIST;
     let sun = DirectionalLight::new(lamp.to_array(), Color::rgb(1.0, 0.95, 0.84), 1.75)
-        .with_shadow(area(20.0));
+        .with_shadow(area(20.0).with_resolution(0.75));
     let fog = Fog::new(Color::rgb(r, g, b), 0.0011).with_height(HeightFog::new(0.0, 14.0, 0.0012));
     gfx.lights = Lights::default()
         .with_ambient(Color::rgb(0.80, 0.90, 1.0))

@@ -535,9 +535,13 @@ impl Stage {
         let area =
             |radius: f32| DirectionalShadow::new((eye + ahead * radius * 0.7).to_array(), radius);
         if is_vast {
-            // The outer maps at half resolution: they are wide, and their leaves many.
+            // The outer maps at half resolution: they are wide, and their leaves many. The first
+            // at three quarters: less, and the shadows of needles near the eye blur.
             let outer = |radius| area(radius).with_resolution(0.5);
-            (area(20.0), vec![outer(90.0), outer(450.0)])
+            (
+                area(20.0).with_resolution(0.75),
+                vec![outer(90.0), outer(450.0)],
+            )
         } else {
             let radius = (self.size * 1.6).clamp(0.5, 60.0);
             (
