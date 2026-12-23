@@ -717,6 +717,10 @@ impl Plants {
         target.set_bind_group(0, &camera, &[]);
         target.set_bind_group(1, &scene, &[]);
         target.set_bind_group(3, self.canopy.bind_group(), &[]);
+        if let Some(depth) = &pipelines.plant_depth {
+            self.batch
+                .draw_meshes(&mut target, &self.groups, &self.looks, depth);
+        }
         let pair = [&pipelines.plants, &pipelines.impostors];
         self.batch
             .draw(&mut target, &self.groups, &self.looks, pair);

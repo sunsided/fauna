@@ -36,7 +36,8 @@ struct PlantIn {
 };
 
 struct PlantOut {
-    @builtin(position) clip: vec4<f32>,
+    // The same in the depth prepass as when shading, so that the depths match exactly.
+    @builtin(position) @invariant clip: vec4<f32>,
     @location(0) world: vec3<f32>,
     @location(1) normal: vec3<f32>,
     @location(2) uv: vec2<f32>,
@@ -237,15 +238,30 @@ fn fs_plant_masked(in: PlantOut) -> Masked {
     return Masked(color, mask);
 }
 
+// Only the depth of stems, leaves and moss, for a pass before `fs_plant`: that then shades each
+// pixel once, not every leaf that a nearer one hides. Cuts out the same pixels as `shade_plant`.
+@fragment
+fn fs_plant_depth(in: PlantOut) -> @location(0) vec4<f32> {
+    // The outline does not depend on the furrows of bark, which is never cut out.
+    let s = plant_surface(in, scene.eye_time.xyz, false);
+    if is_cut(in, s.alpha, true) {
+        discard;
+    }
+    return vec4<f32>(0.0);
+}
+
+// Whether a pixel of a plant with coverage `alpha` is left out; whole pixels fade if `dither`.
+fn is_cut(in: PlantOut, alpha: f32, dither: bool) -> bool {
+    return (dither && faded(in.clip.xy, in.what.z)) || alpha <= 0.0
+        || (globals.debug.y < 1.5 && alpha < 0.5);
+}
+
 // The colour of a stem, leaf or moss, with its coverage in alpha; whole pixels fade if `dither`.
 fn shade_plant(in: PlantOut, dither: bool) -> vec4<f32> {
     let s = plant_surface(in, scene.eye_time.xyz, true);
     // Browsers want derivatives outside of all branches.
     let spread = length(fwidth(s.normal));
-    if (dither && faded(in.clip.xy, in.what.z)) || s.alpha <= 0.0 {
-        discard;
-    }
-    if globals.debug.y < 1.5 && s.alpha < 0.5 {
+    if is_cut(in, s.alpha, dither) {
         discard;
     }
 

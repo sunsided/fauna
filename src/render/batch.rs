@@ -107,7 +107,26 @@ impl Batch {
         looks: &Looks,
         pipelines: [&wgpu::RenderPipeline; 2],
     ) {
-        pass.set_pipeline(pipelines[0]);
+        self.draw_meshes(pass, groups, looks, pipelines[0]);
+
+        pass.set_pipeline(pipelines[1]);
+        pass.set_vertex_buffer(0, self.instances.buffer().slice(..));
+        for draw in self.draws.iter().filter(|d| d.level == LEVELS) {
+            let variant = &groups[draw.group].variants[draw.variant];
+            pass.set_bind_group(2, variant.impostor.as_ref(), &[]);
+            pass.draw(0..4, draw.instances.clone());
+        }
+    }
+
+    /// Draw the meshes, not the impostors, with `pipeline`.
+    pub fn draw_meshes(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        groups: &[Group],
+        looks: &Looks,
+        pipeline: &wgpu::RenderPipeline,
+    ) {
+        pass.set_pipeline(pipeline);
         pass.set_vertex_buffer(1, self.instances.buffer().slice(..));
         let mut bound = None;
         for draw in &self.draws {
@@ -120,14 +139,6 @@ impl Batch {
                 bound = Some(group.look);
             }
             mesh.draw(pass, draw.instances.clone());
-        }
-
-        pass.set_pipeline(pipelines[1]);
-        pass.set_vertex_buffer(0, self.instances.buffer().slice(..));
-        for draw in self.draws.iter().filter(|d| d.level == LEVELS) {
-            let variant = &groups[draw.group].variants[draw.variant];
-            pass.set_bind_group(2, variant.impostor.as_ref(), &[]);
-            pass.draw(0..4, draw.instances.clone());
         }
     }
 

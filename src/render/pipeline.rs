@@ -131,6 +131,43 @@ impl Program {
         )
     }
 
+    /// The pipelines for a depth prepass with `fs_plant_depth` and for shading after it, on a
+    /// target with one sample. Leaves cut out with `discard`, which keeps the GPU from testing
+    /// depth before shading; so each hidden leaf would be shaded in full without the prepass.
+    fn prepass(&self, device: &wgpu::Device, target: Target) -> [wgpu::RenderPipeline; 2] {
+        let [vertex, fragment] = self.entries;
+        let color = wgpu::ColorTargetState {
+            format: target.format,
+            blend: None,
+            write_mask: wgpu::ColorWrites::ALL,
+        };
+        let depth = self.build(
+            device,
+            &self.layout,
+            [vertex, "fs_plant_depth"],
+            &depth_state(target, true),
+            multisample(target, self.is_cut_out),
+            &[Some(wgpu::ColorTargetState {
+                write_mask: wgpu::ColorWrites::empty(),
+                ..color.clone()
+            })],
+        );
+        let shade = self.build(
+            device,
+            &self.layout,
+            [vertex, fragment],
+            &wgpu::DepthStencilState {
+                depth_write_enabled: Some(false),
+                depth_compare: Some(wgpu::CompareFunction::Equal),
+                ..depth_state(target, false)
+            },
+            multisample(target, self.is_cut_out),
+            &[Some(color)],
+        );
+
+        [depth, shade]
+    }
+
     /// The pipeline for shadow maps, with other entry points. `species` is the layout of bind
     /// group 2.
     fn shadow_pipeline(
@@ -214,7 +251,12 @@ pub(super) struct Layouts<'a> {
 /// The pipelines for a target.
 #[derive(Clone)]
 pub(super) struct Set {
-    /// For stems, leaves and moss.
+    /// For the depth of stems, leaves and moss before [`Self::plants`], if the target has one
+    /// sample. With several, alpha to coverage blends the edges of leaves, which needs their
+    /// depth tested as they are shaded.
+    pub plant_depth: Option<wgpu::RenderPipeline>,
+    /// For stems, leaves and moss; only where [`Self::plant_depth`] left their depth, if it is
+    /// there.
     pub plants: wgpu::RenderPipeline,
     /// For grass.
     pub grass: wgpu::RenderPipeline,
@@ -314,8 +356,15 @@ impl Pipelines {
             return set.clone();
         }
 
+        let (plant_depth, plants) = if target.samples == 1 {
+            let [depth, shade] = self.plants.prepass(pass.device, target);
+            (Some(depth), shade)
+        } else {
+            (None, self.plants.pipeline(pass.device, target, self.masks))
+        };
         let set = Set {
-            plants: self.plants.pipeline(pass.device, target, self.masks),
+            plant_depth,
+            plants,
             grass: self.grass.pipeline(pass.device, target, self.masks),
             impostors: self.impostors.pipeline(pass.device, target, self.masks),
             spots: self.spots.pipeline(pass.device, target, self.masks),
