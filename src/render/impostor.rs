@@ -43,6 +43,9 @@ struct Params {
     ball: [f32; 4],
     /// Whether this is pixel art, and the size of a picture.
     look: [f32; 4],
+    /// Half the size of the box around the plant along x, y and z, in radii of the ball. The box
+    /// has the same middle.
+    half: [f32; 4],
 }
 
 /// Takes the pictures and knows how to bind them.
@@ -128,6 +131,7 @@ impl Baker {
         let values = Params {
             ball: center.extend(radius).to_array(),
             look: [f32::from(finish == Finish::Pixel), float(size), 0.0, 0.0],
+            half: (half_box(mesh, center) / radius).extend(0.0).to_array(),
         };
         gfx.queue()
             .write_buffer(&params, 0, bytemuck::bytes_of(&values));
@@ -188,6 +192,13 @@ fn ball(mesh: &PlantMesh) -> (Vec3, f32) {
     let reach = mesh.vertices.iter().map(|v| center.distance(v.pos.into()));
 
     (center, reach.fold(1e-3, f32::max) * 1.01)
+}
+
+/// Half the size of the box around `mesh` with its middle at `center`.
+fn half_box(mesh: &PlantMesh, center: Vec3) -> Vec3 {
+    let away = mesh.vertices.iter().map(|v| (Vec3::from(v.pos) - center).abs());
+
+    away.fold(Vec3::splat(1e-3), Vec3::max)
 }
 
 /// One instance per picture: see `vs_bake` in `shaders/bake.wgsl`.

@@ -7,6 +7,8 @@ struct Params {
     ball: vec4<f32>,
     // x: 1 for pixel art; y: size of a picture in texels.
     look: vec4<f32>,
+    // Half the size of the box around the plant, in radii of the ball, with the same middle.
+    half: vec4<f32>,
 };
 
 @group(2) @binding(1) var<uniform> params: Params;
@@ -53,8 +55,12 @@ fn card(index: u32, center: vec3<f32>, toward: vec3<f32>, place: vec4<f32>, look
     let seen = turn_y(toward, -look.x);
     let v = normalize(vec3<f32>(seen.x, max(seen.y, 0.0), seen.z) + vec3<f32>(0.0, 1e-4, 0.0));
     let axes = view_axes(v);
+    // Only as large as the box around the plant looks from there, which seen from the sun above a
+    // tree is a fraction of the ball: the pixels outside show nothing, but cost as much. A little
+    // more for the texels at the edge of the plant.
+    let reach = min(vec2<f32>(dot(abs(axes[0]), params.half.xyz), dot(abs(axes[1]), params.half.xyz)) + 0.04, vec2<f32>(1.0));
     let corner = vec2<f32>(f32(index & 1u), f32((index >> 1u) & 1u)) * 2.0 - 1.0;
-    let p = axes[0] * corner.x + axes[1] * corner.y;
+    let p = axes[0] * corner.x * reach.x + axes[1] * corner.y * reach.y;
 
     var out: CardOut;
     out.world = center + turn_y(p, look.x) * params.ball.w * place.w;
