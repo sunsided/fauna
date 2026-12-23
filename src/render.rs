@@ -313,6 +313,8 @@ pub struct Plants {
     /// The plants in each shadow map. Buffers are written before any pass runs, so every map needs
     /// its own.
     shadows: Vec<Batch>,
+    /// Whether [`Self::draw_first`] drew this frame.
+    is_drawn_first: bool,
     /// Number of shadow maps drawn this frame.
     maps: usize,
     /// The pipelines for the targets seen so far.
@@ -352,6 +354,7 @@ impl Plants {
             view: None,
             batch: Batch::new(gfx.device()),
             shadows: Vec::new(),
+            is_drawn_first: false,
             maps: 0,
             pipelines: Pipelines::new(gfx, &layouts),
             canopy,
@@ -696,11 +699,43 @@ impl Plants {
         self.stats
     }
 
-    /// Draw what [`Self::prepare`] chose.
+    /// Draw what may come before the ground and other meshes of the toolkit: the depth of the
+    /// stems, leaves and moss, and the grass. The ground is then not shaded where they hide it.
+    /// [`Self::draw`] draws the rest after them; without this, it draws all.
+    pub fn draw_first(&mut self, pass: &mut CustomPass<'_>) {
+        let Some((pipelines, mut target)) = self.begin(pass) else {
+            return;
+        };
+        self.draw_hiding(&mut target, &pipelines);
+        self.is_drawn_first = true;
+    }
+
+    /// Draw what [`Self::prepare`] chose, but for what [`Self::draw_first`] drew this frame.
     pub fn draw(&mut self, pass: &mut CustomPass<'_>) {
+        let is_drawn_first = std::mem::take(&mut self.is_drawn_first);
+        let Some((pipelines, mut target)) = self.begin(pass) else {
+            return;
+        };
+        if !is_drawn_first {
+            self.draw_hiding(&mut target, &pipelines);
+        }
+        let pair = [&pipelines.plants, &pipelines.impostors];
+        self.batch
+            .draw(&mut target, &self.groups, &self.looks, pair);
+        // Last, so that they darken grass too.
+        self.batch
+            .draw_spots(&mut target, &self.groups, &pipelines.spots);
+    }
+
+    /// The pipelines for `pass`, and a render pass on it with groups 0, 1 and 3 set; `None` where
+    /// plants are not drawn.
+    fn begin<'a>(
+        &mut self,
+        pass: &'a mut CustomPass<'_>,
+    ) -> Option<(pipeline::Set, wgpu::RenderPass<'a>)> {
         if pass.depth_view.is_none() || pass.is_indexed() {
             // Without depth, leaves would show in the order of their triangles.
-            return;
+            return None;
         }
 
         self.looks.update(
@@ -717,21 +752,21 @@ impl Plants {
         target.set_bind_group(0, &camera, &[]);
         target.set_bind_group(1, &scene, &[]);
         target.set_bind_group(3, self.canopy.bind_group(), &[]);
+
+        Some((pipelines, target))
+    }
+
+    /// Draw the depth of the meshes, if the target has one sample, and the grass after it: near
+    /// trunks and leaves hide much of the grass.
+    fn draw_hiding(&self, target: &mut wgpu::RenderPass<'_>, pipelines: &pipeline::Set) {
         if let Some(depth) = &pipelines.plant_depth {
             self.batch
-                .draw_meshes(&mut target, &self.groups, &self.looks, depth);
+                .draw_meshes(target, &self.groups, &self.looks, depth);
         }
-        let pair = [&pipelines.plants, &pipelines.impostors];
-        self.batch
-            .draw(&mut target, &self.groups, &self.looks, pair);
-        // Near trunks and leaves hide much of the grass.
         if !self.lawns.is_empty() {
             target.set_pipeline(&pipelines.grass);
-            self.lawns.draw(&mut target);
+            self.lawns.draw(target);
         }
-        // Last, so that they darken grass too.
-        self.batch
-            .draw_spots(&mut target, &self.groups, &pipelines.spots);
     }
 
     /// Draw the shadows of the plants into a shadow map, with the levels of detail that the camera

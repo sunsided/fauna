@@ -648,18 +648,17 @@ impl Stage {
         let [r, g, b] = self.mist;
         let mut painter = frame.painter(gfx);
         painter.clear(Color::rgb(r, g, b));
-        let mut painter = if self.has_sky {
-            drop(painter);
+        drop(painter);
+        if self.has_sky {
             self.atmosphere.draw_sky(gfx, frame);
-            frame.painter(gfx)
-        } else {
-            painter
-        };
+        }
+        // The ground covers much of the view: before it, what hides it.
+        frame.custom(gfx, |pass| self.plants.draw_first(pass));
         if self.shape().is_some() {
-            drop(painter);
             let canopy = self.plants.canopy(gfx);
             self.pieces.draw(gfx, frame, self.floor, canopy);
         } else {
+            let mut painter = frame.painter(gfx);
             let instance = MeshInstance::new(transform::identity(), [1.0; 4]);
             let ground = instance.with_params([1.0, 0.0, 0.0, 0.0]);
             painter.mesh_ex(self.ground, ground, self.stone);
