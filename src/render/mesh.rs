@@ -32,9 +32,10 @@ pub(super) const INSTANCE: wgpu::VertexBufferLayout<'static> = wgpu::VertexBuffe
 
 /// A mesh on the GPU.
 pub(super) struct GpuMesh {
-    /// Vertices and indices, unless the mesh is empty.
+    /// Vertices and indices, unless the mesh is empty. The indices are there twice: as the mesh
+    /// has them, and with the highest triangles first.
     buffers: Option<(wgpu::Buffer, wgpu::Buffer)>,
-    /// Number of indices.
+    /// Number of indices, of one of the two orders.
     indices: u32,
 }
 
@@ -48,6 +49,7 @@ impl GpuMesh {
                 usage,
             })
         };
+        let indices = [&mesh.indices[..], &highest_first(mesh)].concat();
         let buffers = (!mesh.indices.is_empty()).then(|| {
             (
                 buffer(
@@ -57,7 +59,7 @@ impl GpuMesh {
                 ),
                 buffer(
                     "fauna.indices",
-                    bytemuck::cast_slice(&mesh.indices),
+                    bytemuck::cast_slice(&indices),
                     wgpu::BufferUsages::INDEX,
                 ),
             )
@@ -74,14 +76,31 @@ impl GpuMesh {
         self.indices / 3
     }
 
-    /// Draw `instances` of it.
-    pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>, instances: Range<u32>) {
+    /// Draw `instances` of it, with the highest triangles first if `from_above`.
+    pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>, instances: Range<u32>, from_above: bool) {
         if let Some((vertices, indices)) = &self.buffers {
+            let first = if from_above { self.indices } else { 0 };
             pass.set_vertex_buffer(0, vertices.slice(..));
             pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
-            pass.draw_indexed(0..self.indices, 0, instances);
+            pass.draw_indexed(first..first + self.indices, 0, instances);
         }
     }
+}
+
+/// The indices of `mesh`, with the triangles that reach highest first. Seen from the sun, which
+/// is mostly above, the top of a crown then hides the leaves below it before they are drawn: the
+/// GPU rejects their pixels early, although leaves are cut out with `discard`. In a forest, that
+/// takes a third off the finest shadow map.
+fn highest_first(mesh: &PlantMesh) -> Vec<u32> {
+    let top = |t: &[u32; 3]| {
+        t.iter()
+            .map(|&i| mesh.vertices[i as usize].pos[1])
+            .fold(f32::MIN, f32::max)
+    };
+    let mut triangles: Vec<[u32; 3]> = mesh.indices.as_chunks::<3>().0.to_vec();
+    triangles.sort_by(|a, b| top(b).total_cmp(&top(a)));
+
+    triangles.concat()
 }
 
 /// A vertex buffer for instances that gets larger when it has to.

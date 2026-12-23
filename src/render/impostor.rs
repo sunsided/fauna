@@ -120,7 +120,7 @@ impl Baker {
             pass.set_pipeline(&self.pipeline);
             pass.set_bind_group(2, species, &[]);
             pass.set_vertex_buffer(1, views.buffer().slice(..));
-            drawn.draw(&mut pass, 0..VIEWS * VIEWS);
+            drawn.draw(&mut pass, 0..VIEWS * VIEWS, false);
         }
         gfx.queue().submit([encoder.finish()]);
 

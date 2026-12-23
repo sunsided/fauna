@@ -32,6 +32,8 @@ pub(super) struct Batch {
     draws: Vec<Draw>,
     /// The instances of all draws.
     instances: GrowBuffer<Instance>,
+    /// Whether it is for a shadow map, from above, the way [`Self::choose`] last chose.
+    is_shadow: bool,
 }
 
 impl Batch {
@@ -41,6 +43,7 @@ impl Batch {
             shown: Shown::default(),
             draws: Vec::new(),
             instances: GrowBuffer::new(device, "fauna.instances"),
+            is_shadow: false,
         }
     }
 
@@ -58,6 +61,7 @@ impl Batch {
         settings: &Settings,
         blend: Blend,
     ) -> Stats {
+        self.is_shadow = blend == Blend::Shadow;
         let mut stats = Stats::default();
         self.shown.clear();
         self.draws.clear();
@@ -138,7 +142,7 @@ impl Batch {
                 pass.set_bind_group(2, looks.bind_group(group.look), &[]);
                 bound = Some(group.look);
             }
-            mesh.draw(pass, draw.instances.clone());
+            mesh.draw(pass, draw.instances.clone(), self.is_shadow);
         }
     }
 
