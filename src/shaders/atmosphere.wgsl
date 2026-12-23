@@ -392,6 +392,34 @@ fn cloud_shadow(world: vec3<f32>) -> f32 {
     return 1.0 - exp(-depth / 4.0 * path * 0.6);
 }
 
+// Half the width of the map of `fs_cloud_shadow`, in km, and its texels along an edge. Mirrors
+// `SHADOW_TEXELS` in `src/render/atmosphere/cloud_pass.rs`.
+const SHADOW_REACH: f32 = 2.5;
+const SHADOW_TEXELS: f32 = 512.0;
+
+// Where the ray towards the lamp through `p` (km) meets the height 0, across x and z. All along
+// that ray the clouds shade alike: `cloud_shadow` looks along it.
+fn on_ground(p: vec3<f32>) -> vec2<f32> {
+    let lamp = air.lamp.xyz;
+    return p.xz - lamp.xz / max(lamp.y, 1e-3) * p.y;
+}
+
+// The middle of the map of `fs_cloud_shadow`, in km: under the eye along the lamp's ray, on a
+// texel of its own, so that the map does not crawl as the eye moves.
+fn shadow_middle() -> vec2<f32> {
+    let texel = 2.0 * SHADOW_REACH / SHADOW_TEXELS;
+    return floor(on_ground(air.eye.xyz / 1000.0) / texel) * texel;
+}
+
+// `cloud_shadow` around the eye, for the fog: x and z where the lamp's ray meets the height 0.
+// The shadows of clouds are soft and wide, and a texel of 10 m costs a fraction of working
+// them out for each pixel (`CloudPass` in `src/render/atmosphere/cloud_pass.rs`).
+@fragment
+fn fs_cloud_shadow(in: FullOut) -> @location(0) vec4<f32> {
+    let at = shadow_middle() + vec2<f32>(in.ndc.x, -in.ndc.y) * SHADOW_REACH;
+    return vec4<f32>(cloud_shadow(vec3<f32>(at.x, 0.0, at.y) * 1000.0), 0.0, 0.0, 1.0);
+}
+
 @fragment
 fn fs_sky(in: FullOut) -> @location(0) vec4<f32> {
     let look = look_at(in.ndc);
@@ -444,6 +472,21 @@ fn fog_amount(world: vec3<f32>) -> f32 {
 @group(1) @binding(4) var half_ao: texture_2d<f32>;
 // x: how dark the most hidden places get, from 0 to 1; 0 for no occlusion.
 @group(1) @binding(5) var<uniform> shade: vec4<f32>;
+// The map of `fs_cloud_shadow`, sampled with `cloud_sampler`.
+@group(1) @binding(6) var cloud_shadows: texture_2d<f32>;
+
+// `cloud_shadow` from its map, or worked out where `world` is beyond it.
+fn cloud_shadow_at(world: vec3<f32>) -> f32 {
+    if air.clouds.x <= 0.0 || air.lamp.y <= 0.0 {
+        return 0.0;
+    }
+    let uv = (on_ground(world / 1000.0) - shadow_middle()) / (2.0 * SHADOW_REACH) + 0.5;
+    let edge = 0.5 / SHADOW_TEXELS;
+    if any(uv < vec2<f32>(edge)) || any(uv > vec2<f32>(1.0 - edge)) {
+        return cloud_shadow(world);
+    }
+    return textureSampleLevel(cloud_shadows, cloud_sampler, uv, 0.0).x;
+}
 
 // How much light the occlusion leaves the pixel `at`, `far` metres from the eye: the half-size map
 // blurred where its distance is about the same, as `fs_apply` in `occlusion.wgsl` does.
@@ -549,7 +592,7 @@ fn fs_fog(in: FullOut) -> @location(0) vec4<f32> {
     let d = textureLoad(depth, at, 0).x;
     if !is_sky(d) {
         // The clouds take away the light of the sun or the moon, not that of the sky.
-        let shadow = cloud_shadow(unproject(in.ndc, d));
+        let shadow = cloud_shadow_at(unproject(in.ndc, d));
         color = vec4<f32>(color.rgb * (1.0 - shadow * air.lamp.w), color.a);
     }
     // Far away, things fade into the sky behind them. On the edge of the sky, where some of a

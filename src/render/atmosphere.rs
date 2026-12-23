@@ -204,8 +204,8 @@ pub struct Atmosphere {
     view: SkyView,
     /// The clouds, at half the resolution.
     clouds: CloudPass,
-    /// Their picture and its sampler, shared with the fog.
-    picture: Rc<RefCell<(wgpu::TextureView, wgpu::Sampler)>>,
+    /// Their picture, the map of their shadow and the sampler of both, shared with the fog.
+    picture: Rc<RefCell<(wgpu::TextureView, wgpu::TextureView, wgpu::Sampler)>>,
     /// The [`Uniform`].
     uniform: wgpu::Buffer,
     /// The uniform and the sky view, for the sky and the fog.
@@ -480,8 +480,9 @@ struct FogEffect {
     has_depth: Rc<Cell<Option<bool>>>,
     /// A depth of one texel, bound where the stage has none.
     stand_in: Option<wgpu::TextureView>,
-    /// The picture of the clouds and its sampler: pixels on the edge of the sky fade into them.
-    clouds: Rc<RefCell<(wgpu::TextureView, wgpu::Sampler)>>,
+    /// The picture of the clouds, for the pixels on the edge of the sky to fade into, the map of
+    /// their shadow, and the sampler of both.
+    clouds: Rc<RefCell<(wgpu::TextureView, wgpu::TextureView, wgpu::Sampler)>>,
     /// The ambient occlusion to lay over the scene first, if any.
     shade: Rc<OnceCell<Rc<RefCell<occlusion::Core>>>>,
     /// How dark the occlusion makes the most hidden places, for the shader.
@@ -554,7 +555,7 @@ impl FogEffect {
         depth: &wgpu::TextureView,
         map: &wgpu::TextureView,
     ) -> wgpu::BindGroup {
-        let (clouds, sampler) = &*self.clouds.borrow();
+        let (clouds, shadows, sampler) = &*self.clouds.borrow();
         pass.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("fauna.fog"),
             layout: &self.scene_layout,
@@ -582,6 +583,10 @@ impl FogEffect {
                 wgpu::BindGroupEntry {
                     binding: 5,
                     resource: self.strength.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 6,
+                    resource: wgpu::BindingResource::TextureView(shadows),
                 },
             ],
         })
@@ -778,7 +783,9 @@ fn air_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
     })
 }
 
-/// The layout of group 1 of the fog: the scene and its depth, both read texel by texel.
+/// The layout of group 1 of the fog: the scene and its depth, both read texel by texel, the
+/// picture of the clouds, its sampler, the occlusion's map and strength, and the map of the
+/// clouds' shadow.
 fn scene_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
     let texture = |binding| wgpu::BindGroupLayoutEntry {
         binding,
@@ -790,8 +797,8 @@ fn scene_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
         },
         count: None,
     };
-    let clouds = wgpu::BindGroupLayoutEntry {
-        binding: 2,
+    let filtered = |binding| wgpu::BindGroupLayoutEntry {
+        binding,
         visibility: wgpu::ShaderStages::FRAGMENT,
         ty: wgpu::BindingType::Texture {
             sample_type: wgpu::TextureSampleType::Float { filterable: true },
@@ -811,7 +818,7 @@ fn scene_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
         entries: &[
             texture(0),
             texture(1),
-            clouds,
+            filtered(2),
             sampler,
             texture(4),
             wgpu::BindGroupLayoutEntry {
@@ -824,6 +831,7 @@ fn scene_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
                 },
                 count: None,
             },
+            filtered(6),
         ],
     })
 }

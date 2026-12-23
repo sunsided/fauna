@@ -1,5 +1,6 @@
 //! The clouds, marched at half the resolution of the scene into a picture that the sky samples:
-//! they are soft, and marching them is the dearest part of the sky.
+//! they are soft, and marching them is the dearest part of the sky. With them, a map of their
+//! shadow around the eye, which the fog samples.
 
 use game_toolkit::prelude::{Graphics, wgpu};
 
@@ -7,6 +8,11 @@ use super::full_screen;
 
 /// The format of the picture: the clouds' light, and how much shows through them.
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
+/// The format of the map of their shadow: how much they shade.
+const SHADOW_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R16Float;
+/// Texels along an edge of the map of their shadow. Mirrors `SHADOW_TEXELS` in
+/// `shaders/atmosphere.wgsl`.
+const SHADOW_TEXELS: u32 = 512;
 
 /// The picture of the clouds, and what marches them.
 pub(super) struct CloudPass {
@@ -18,6 +24,10 @@ pub(super) struct CloudPass {
     sampler: wgpu::Sampler,
     /// The picture, group 1 of the sky with it, and its size.
     target: (wgpu::Texture, wgpu::BindGroup, [u32; 2]),
+    /// Draws the map of their shadow.
+    shadow_pipeline: wgpu::RenderPipeline,
+    /// The map of their shadow.
+    shadow: wgpu::TextureView,
 }
 
 impl CloudPass {
@@ -45,12 +55,30 @@ impl CloudPass {
             ..Default::default()
         });
         let target = target(device, &layout, &sampler, [1, 1]);
+        let shadow_pipeline = full_screen(
+            device,
+            module,
+            &[air],
+            "fs_cloud_shadow",
+            SHADOW_FORMAT,
+            wgpu::MultisampleState::default(),
+            None,
+        );
+        let shadow = texture(
+            device,
+            [SHADOW_TEXELS; 2],
+            SHADOW_FORMAT,
+            "fauna.clouds.shadow",
+        )
+        .create_view(&wgpu::TextureViewDescriptor::default());
 
         Self {
             pipeline,
             layout,
             sampler,
             target,
+            shadow_pipeline,
+            shadow,
         }
     }
 
@@ -59,13 +87,13 @@ impl CloudPass {
         &self.layout
     }
 
-    /// The picture and its sampler, for the fog.
-    pub(super) fn picture(&self) -> (wgpu::TextureView, wgpu::Sampler) {
+    /// The picture, the map of their shadow and the sampler of both, for the fog.
+    pub(super) fn picture(&self) -> (wgpu::TextureView, wgpu::TextureView, wgpu::Sampler) {
         let view = self
             .target
             .0
             .create_view(&wgpu::TextureViewDescriptor::default());
-        (view, self.sampler.clone())
+        (view, self.shadow.clone(), self.sampler.clone())
     }
 
     /// Group 1 of the sky: the picture and its sampler.
@@ -73,7 +101,8 @@ impl CloudPass {
         &self.target.1
     }
 
-    /// March the clouds of the atmosphere in `air` for the scene of `gfx`, at half its size.
+    /// March the clouds of the atmosphere in `air` for the scene of `gfx`, at half its size, and
+    /// draw the map of their shadow.
     pub(super) fn march(&mut self, gfx: &Graphics, air: &wgpu::BindGroup) {
         let device = gfx.device();
         let (width, height) = gfx.size();
@@ -88,28 +117,55 @@ impl CloudPass {
             .target
             .0
             .create_view(&wgpu::TextureViewDescriptor::default());
-        let mut render = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("fauna.clouds"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: &view,
-                depth_slice: None,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                    store: wgpu::StoreOp::Store,
-                },
-            })],
-            depth_stencil_attachment: None,
-            occlusion_query_set: None,
-            timestamp_writes: None,
-            multiview_mask: None,
-        });
-        render.set_pipeline(&self.pipeline);
-        render.set_bind_group(0, air, &[]);
-        render.draw(0..3, 0..1);
-        drop(render);
+        for (view, pipeline) in [
+            (&view, &self.pipeline),
+            (&self.shadow, &self.shadow_pipeline),
+        ] {
+            let mut render = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("fauna.clouds"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                occlusion_query_set: None,
+                timestamp_writes: None,
+                multiview_mask: None,
+            });
+            render.set_pipeline(pipeline);
+            render.set_bind_group(0, air, &[]);
+            render.draw(0..3, 0..1);
+        }
         gfx.queue().submit([encoder.finish()]);
     }
+}
+
+/// A texture of `size` in `format` to draw into and sample.
+fn texture(
+    device: &wgpu::Device,
+    size: [u32; 2],
+    format: wgpu::TextureFormat,
+    label: &str,
+) -> wgpu::Texture {
+    device.create_texture(&wgpu::TextureDescriptor {
+        label: Some(label),
+        size: wgpu::Extent3d {
+            width: size[0],
+            height: size[1],
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::RENDER_ATTACHMENT,
+        view_formats: &[],
+    })
 }
 
 /// A picture of `size`, and group 1 of the sky with it.
@@ -119,20 +175,7 @@ fn target(
     sampler: &wgpu::Sampler,
     size: [u32; 2],
 ) -> (wgpu::Texture, wgpu::BindGroup, [u32; 2]) {
-    let texture = device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("fauna.clouds"),
-        size: wgpu::Extent3d {
-            width: size[0],
-            height: size[1],
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: FORMAT,
-        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::RENDER_ATTACHMENT,
-        view_formats: &[],
-    });
+    let texture = texture(device, size, FORMAT, "fauna.clouds");
     let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
     let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("fauna.clouds"),
