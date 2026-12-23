@@ -3,11 +3,11 @@
 use std::collections::BTreeMap;
 
 use fauna::math::{float, index, lerp, smoothstep};
-use fauna::render::floor_vertex;
+use fauna::render::{FloorMaterials, floor_vertex};
 use fauna::seed::Key;
 use fauna::{Floor, Seed, Spot, floor};
 use game_toolkit::prelude::{
-    Frame, Graphics, MaterialId, MeshId, MeshInstance, MeshVertex, TextureId, transform,
+    Frame, Graphics, MeshId, MeshInstance, MeshVertex, TextureId, transform,
 };
 use glam::{Vec2, Vec3};
 
@@ -188,17 +188,17 @@ const fn corner(at: [i32; 2]) -> Vec2 {
 /// The pieces of ground around the camera.
 #[derive(Default)]
 pub struct Ground {
-    /// The meshes that are there.
-    meshes: BTreeMap<Piece, MeshId>,
-    /// The pieces to draw.
-    shown: Vec<MeshId>,
+    /// The meshes that are there, each with its steepest slope (rise over run).
+    meshes: BTreeMap<Piece, (MeshId, f32)>,
+    /// The pieces to draw, each with its steepest slope.
+    shown: Vec<(MeshId, f32)>,
 }
 
 impl Ground {
     /// Remove all ground.
     pub fn clear(&mut self, gfx: &mut Graphics) {
         self.shown.clear();
-        for mesh in std::mem::take(&mut self.meshes).into_values() {
+        for (mesh, _) in std::mem::take(&mut self.meshes).into_values() {
             gfx.remove_mesh(mesh);
         }
     }
@@ -232,8 +232,8 @@ impl Ground {
             BUDGET
         }) {
             let (vertices, indices) = land.mesh(piece);
-            self.meshes
-                .insert(piece, gfx.create_mesh(&vertices, &indices));
+            let mesh = gfx.create_mesh(&vertices, &indices);
+            self.meshes.insert(piece, (mesh, steepest(&vertices)));
         }
         if missing.len() > BUDGET && !self.shown.is_empty() {
             // Keep the old ground until the new one is complete.
@@ -245,7 +245,7 @@ impl Ground {
             .filter_map(|p| self.meshes.get(p))
             .copied()
             .collect();
-        self.meshes.retain(|piece, mesh| {
+        self.meshes.retain(|piece, (mesh, _)| {
             let keep = wanted.contains(piece);
             if !keep {
                 gfx.remove_mesh(*mesh);
@@ -256,14 +256,36 @@ impl Ground {
         true
     }
 
-    /// Draw it with `look`, which samples `canopy`.
-    pub fn draw(&self, gfx: &mut Graphics, frame: &mut Frame, look: MaterialId, canopy: TextureId) {
+    /// Draw it with `looks`, which sample `canopy`, under the light from the unit direction
+    /// `toward`. Only pieces with slopes steeper than the light cast shadows: where a ray towards
+    /// the light first goes into the ground, the ground climbs at least as steeply as the ray, so
+    /// those pieces stop every ray that the ground stops.
+    pub fn draw(
+        &self,
+        gfx: &mut Graphics,
+        frame: &mut Frame,
+        (looks, toward): (FloorMaterials, Vec3),
+        canopy: TextureId,
+    ) {
         let mut painter = frame.painter(gfx);
         let instance = MeshInstance::new(transform::identity(), [1.0; 4]);
-        for &mesh in &self.shown {
+        for &(mesh, steepest) in &self.shown {
+            let look = looks.for_light(toward, steepest);
             painter.mesh_textured(mesh, instance, look, canopy);
         }
     }
+}
+
+/// The steepest slope of the ground at the corners of a piece, as rise over run, from their
+/// normals.
+fn steepest(vertices: &[MeshVertex]) -> f32 {
+    vertices
+        .iter()
+        .map(|v| {
+            let [x, y, z] = v.normal;
+            x.hypot(z) / y.max(1e-3)
+        })
+        .fold(0.0, f32::max)
 }
 
 /// Add `piece` to `wanted`, or its four quarters if it is close to the camera.

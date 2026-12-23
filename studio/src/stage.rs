@@ -119,7 +119,7 @@ pub struct Stage {
     /// The look of the ground and the props.
     stone: MaterialId,
     /// The look of the ground of the landscape.
-    floor: MaterialId,
+    floor: fauna::render::FloorMaterials,
     /// The ground.
     ground: MeshId,
     /// Things to grow on, with their meshes.
@@ -196,7 +196,7 @@ impl Stage {
             cloud_age: 0.0,
             plants: Plants::new(gfx, Finish::Natural),
             shown: None,
-            floor: fauna::render::floor_material(gfx),
+            floor: fauna::render::FloorMaterials::new(gfx),
             stone: gfx.create_material(&MaterialDesc::new(
                 "studio.props",
                 include_str!("stage/props.wgsl"),
@@ -662,7 +662,11 @@ impl Stage {
         frame.custom(gfx, |pass| self.plants.draw_first(pass));
         if self.shape().is_some() {
             let canopy = self.plants.canopy(gfx);
-            self.pieces.draw(gfx, frame, self.floor, canopy);
+            let toward = gfx
+                .lights
+                .directional
+                .map_or(Vec3::Y, |d| Vec3::from(d.direction));
+            self.pieces.draw(gfx, frame, (self.floor, toward), canopy);
         } else {
             let mut painter = frame.painter(gfx);
             let instance = MeshInstance::new(transform::identity(), [1.0; 4]);

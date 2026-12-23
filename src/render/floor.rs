@@ -1,7 +1,7 @@
 //! The [`Floor`]s as a game-toolkit material.
 
-use game_toolkit::prelude::{Graphics, MaterialDesc, MaterialId, MeshVertex, wgpu};
-use glam::Vec2;
+use game_toolkit::prelude::{Graphics, MaterialDesc, MaterialId, MeshVertex, TextureArrayId, wgpu};
+use glam::{Vec2, Vec3};
 
 use super::grass::reach;
 use super::photo::FLOORS;
@@ -35,12 +35,79 @@ const FLOOR_WGSL: &str = concat!(
 /// If the device does not take a texture array of seven layers of 512 by 512 texels, which every
 /// device wgpu runs on does.
 pub fn floor_material(gfx: &mut Graphics) -> MaterialId {
+    let textures = floor_textures(gfx);
+    material(gfx, true, textures)
+}
+
+/// [`floor_material`] twice, with the same textures: `casting` draws the ground into the shadow
+/// maps, `flat` does not. Pick one each frame with [`Self::for_light`]: under a light higher than
+/// the steepest slope the ground shades nothing, and leaving it out of every shadow map spares
+/// filling each of them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FloorMaterials {
+    /// The ground casts shadows.
+    pub casting: MaterialId,
+    /// The ground casts none.
+    pub flat: MaterialId,
+}
+
+impl FloorMaterials {
+    /// Make both, uploading the textures once.
+    ///
+    /// # Panics
+    ///
+    /// As [`floor_material`].
+    pub fn new(gfx: &mut Graphics) -> Self {
+        let textures = floor_textures(gfx);
+        Self {
+            casting: material(gfx, true, textures),
+            flat: material(gfx, false, textures),
+        }
+    }
+
+    /// The material for ground whose slopes are at most `steepest` (rise over run) under a
+    /// directional light from the unit direction `toward`: `casting` while the ground could
+    /// shade itself or what stands on it.
+    #[must_use]
+    pub fn for_light(self, toward: Vec3, steepest: f32) -> MaterialId {
+        if shades_itself(toward, steepest) {
+            self.casting
+        } else {
+            self.flat
+        }
+    }
+}
+
+/// How much steeper than the steepest slope a light has to be for ground to cast no shadow: for
+/// slopes between the samples of its mesh.
+const SLOPE_MARGIN: f32 = 1.25;
+
+/// Whether ground with slopes of at most `steepest` (rise over run) can shade a place on it, or
+/// something standing on it, under a light from the unit direction `toward`. Between two places
+/// on the ground the rise over the run is never more than the steepest slope, so a light that
+/// climbs steeper reaches every place.
+fn shades_itself(toward: Vec3, steepest: f32) -> bool {
+    let run = Vec2::new(toward.x, toward.z).length();
+    toward.y <= 0.0 || toward.y < run * steepest.max(0.0) * SLOPE_MARGIN
+}
+
+/// The material of [`floor_material`] with `textures` from [`floor_textures`], casting shadows
+/// if `casts`.
+fn material(gfx: &mut Graphics, casts: bool, textures: [TextureArrayId; 2]) -> MaterialId {
     // The ground is seen from above only, and the hems of its pieces face outwards.
     let look = MaterialDesc::new("fauna.floor", FLOOR_WGSL)
         .with_cull_mode(Some(wgpu::Face::Back))
         .with_texture()
-        .with_material_textures(2);
+        .with_material_textures(2)
+        .with_casts_shadows(casts);
     let material = gfx.create_material(&look);
+    gfx.set_material_textures(material, &textures);
+
+    material
+}
+
+/// The photos of the floors and [`noise_texture`], for [`material`].
+fn floor_textures(gfx: &mut Graphics) -> [TextureArrayId; 2] {
     let size = FLOORS[0].size;
     let layers: Vec<&[u8]> = FLOORS
         .iter()
@@ -56,9 +123,8 @@ pub fn floor_material(gfx: &mut Graphics) -> MaterialId {
             Some("fauna.floor.noise"),
         )
         .expect("every device takes a texture of 512 by 512 texels");
-    gfx.set_material_textures(material, &[photos, noise]);
 
-    material
+    [photos, noise]
 }
 
 /// Smooth noise that tiles, in the channels that [`NOISE`] gives, from 0 to 1 around 0.5 as the
@@ -155,6 +221,21 @@ fn far_grass(grass: &Species) -> [f32; 4] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ground_casts_only_under_lights_lower_than_its_slopes() {
+        let at = |degrees: f32| {
+            let (s, c) = math::sin_cos(degrees.to_radians());
+            Vec3::new(c, s, 0.0)
+        };
+        // Slopes of up to 45°.
+        assert!(shades_itself(at(30.0), 1.0));
+        assert!(shades_itself(at(50.0), 1.0), "within the margin");
+        assert!(!shades_itself(at(60.0), 1.0));
+        assert!(!shades_itself(Vec3::Y, 1.0));
+        assert!(shades_itself(at(-5.0), 0.0), "below the horizon");
+        assert!(!shades_itself(at(5.0), 0.0), "flat ground");
+    }
 
     #[test]
     fn the_noise_tiles_and_spans_most_of_its_range() {
