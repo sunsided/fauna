@@ -31,6 +31,10 @@ const GRASS_WGSL: &str = include_str!("../shaders/grass.wgsl");
 /// Where grass grows, shared with the floor.
 const LAWN_WGSL: &str = include_str!("../shaders/lawn.wgsl");
 
+/// The faces of stems that the camera never sees: those turned away from it, as stems are closed
+/// tubes.
+const STEM_FACE: Option<wgpu::Face> = Some(wgpu::Face::Back);
+
 /// What a pipeline has to match.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Target {
@@ -110,8 +114,15 @@ impl Program {
         }
     }
 
-    /// The pipeline for `target`, which fades a sample at a time if it has several and `masks`.
-    fn pipeline(&self, device: &wgpu::Device, target: Target, masks: bool) -> wgpu::RenderPipeline {
+    /// The pipeline for `target`, which fades a sample at a time if it has several and `masks`,
+    /// and leaves out the triangles that face `cull`.
+    fn pipeline(
+        &self,
+        device: &wgpu::Device,
+        target: Target,
+        masks: bool,
+        cull: Option<wgpu::Face>,
+    ) -> wgpu::RenderPipeline {
         let [vertex, fragment] = self.entries;
         let fragment = match self.masked {
             Some(masked) if masks && target.samples > 1 => masked,
@@ -119,7 +130,7 @@ impl Program {
         };
         self.build(
             device,
-            &self.layout,
+            (&self.layout, cull),
             [vertex, fragment],
             &depth_state(target, !self.is_shade),
             multisample(target, self.is_cut_out),
@@ -134,7 +145,13 @@ impl Program {
     /// The pipelines for a depth prepass with `fs_plant_depth` and for shading after it, on a
     /// target with one sample. Leaves cut out with `discard`, which keeps the GPU from testing
     /// depth before shading; so each hidden leaf would be shaded in full without the prepass.
-    fn prepass(&self, device: &wgpu::Device, target: Target) -> [wgpu::RenderPipeline; 2] {
+    /// Both leave out the triangles that face `cull`.
+    fn prepass(
+        &self,
+        device: &wgpu::Device,
+        target: Target,
+        cull: Option<wgpu::Face>,
+    ) -> [wgpu::RenderPipeline; 2] {
         let [vertex, fragment] = self.entries;
         let color = wgpu::ColorTargetState {
             format: target.format,
@@ -143,7 +160,7 @@ impl Program {
         };
         let depth = self.build(
             device,
-            &self.layout,
+            (&self.layout, cull),
             [vertex, "fs_plant_depth"],
             &depth_state(target, true),
             multisample(target, self.is_cut_out),
@@ -154,7 +171,7 @@ impl Program {
         );
         let shade = self.build(
             device,
-            &self.layout,
+            (&self.layout, cull),
             [vertex, fragment],
             &wgpu::DepthStencilState {
                 depth_write_enabled: Some(false),
@@ -190,7 +207,7 @@ impl Program {
 
         self.build(
             gfx.device(),
-            &layout,
+            (&layout, None),
             entries,
             &gfx.shadow_depth_stencil(),
             wgpu::MultisampleState::default(),
@@ -198,11 +215,12 @@ impl Program {
         )
     }
 
-    /// A pipeline with the given entry points and outputs.
+    /// A pipeline with `layout`, the given entry points and outputs, that leaves out the
+    /// triangles that face `cull`.
     fn build(
         &self,
         device: &wgpu::Device,
-        layout: &wgpu::PipelineLayout,
+        (layout, cull): (&wgpu::PipelineLayout, Option<wgpu::Face>),
         entries: [&'static str; 2],
         depth: &wgpu::DepthStencilState,
         multisample: wgpu::MultisampleState,
@@ -220,6 +238,7 @@ impl Program {
             // Leaves and blades have two sides.
             primitive: wgpu::PrimitiveState {
                 topology: self.topology,
+                cull_mode: cull,
                 ..wgpu::PrimitiveState::default()
             },
             depth_stencil: Some(depth.clone()),
@@ -253,11 +272,12 @@ pub(super) struct Layouts<'a> {
 pub(super) struct Set {
     /// For the depth of stems, leaves and moss before [`Self::plants`], if the target has one
     /// sample. With several, alpha to coverage blends the edges of leaves, which needs their
-    /// depth tested as they are shaded.
-    pub plant_depth: Option<wgpu::RenderPipeline>,
+    /// depth tested as they are shaded. For stems and for the rest, as [`Self::plants`].
+    pub plant_depth: Option<[wgpu::RenderPipeline; 2]>,
     /// For stems, leaves and moss; only where [`Self::plant_depth`] left their depth, if it is
-    /// there.
-    pub plants: wgpu::RenderPipeline,
+    /// there. The first for stems, which are closed tubes: the faces turned away from the camera
+    /// are left out. The second for leaves and moss, which show both sides.
+    pub plants: [wgpu::RenderPipeline; 2],
     /// For grass.
     pub grass: wgpu::RenderPipeline,
     /// For impostors.
@@ -357,17 +377,21 @@ impl Pipelines {
         }
 
         let (plant_depth, plants) = if target.samples == 1 {
-            let [depth, shade] = self.plants.prepass(pass.device, target);
-            (Some(depth), shade)
+            let [[depth_stems, stems], [depth, shade]] =
+                [STEM_FACE, None].map(|cull| self.plants.prepass(pass.device, target, cull));
+            (Some([depth_stems, depth]), [stems, shade])
         } else {
-            (None, self.plants.pipeline(pass.device, target, self.masks))
+            let pipeline = |cull| self.plants.pipeline(pass.device, target, self.masks, cull);
+            (None, [pipeline(STEM_FACE), pipeline(None)])
         };
         let set = Set {
             plant_depth,
             plants,
-            grass: self.grass.pipeline(pass.device, target, self.masks),
-            impostors: self.impostors.pipeline(pass.device, target, self.masks),
-            spots: self.spots.pipeline(pass.device, target, self.masks),
+            grass: self.grass.pipeline(pass.device, target, self.masks, None),
+            impostors: self
+                .impostors
+                .pipeline(pass.device, target, self.masks, None),
+            spots: self.spots.pipeline(pass.device, target, self.masks, None),
         };
         self.made.push((target, set.clone()));
 

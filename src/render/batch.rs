@@ -5,7 +5,7 @@ use glam::Vec3;
 
 use super::cull::{Blend, Shown, View};
 use super::look::Looks;
-use super::mesh::GrowBuffer;
+use super::mesh::{GrowBuffer, Part};
 use super::{Group, Instance, Settings, Stats};
 use crate::horizon::Horizon;
 use crate::mesh::LEVELS;
@@ -103,17 +103,18 @@ impl Batch {
         stats
     }
 
-    /// Draw it, meshes with the first of `pipelines` and impostors with the second.
+    /// Draw it, meshes with `meshes` as [`Self::draw_meshes`] does and impostors with
+    /// `impostors`.
     pub fn draw(
         &self,
         pass: &mut wgpu::RenderPass<'_>,
         groups: &[Group],
         looks: &Looks,
-        pipelines: [&wgpu::RenderPipeline; 2],
+        (meshes, impostors): ([&wgpu::RenderPipeline; 2], &wgpu::RenderPipeline),
     ) {
-        self.draw_meshes(pass, groups, looks, pipelines[0]);
+        self.draw_meshes(pass, groups, looks, meshes);
 
-        pass.set_pipeline(pipelines[1]);
+        pass.set_pipeline(impostors);
         pass.set_vertex_buffer(0, self.instances.buffer().slice(..));
         for draw in self.draws.iter().filter(|d| d.level == LEVELS) {
             let variant = &groups[draw.group].variants[draw.variant];
@@ -122,13 +123,30 @@ impl Batch {
         }
     }
 
-    /// Draw the meshes, not the impostors, with `pipeline`.
+    /// Draw the meshes, not the impostors: their stems with the first of `pipelines`, the rest
+    /// with the second. A shadow map draws all with the second, the highest triangles first.
     pub fn draw_meshes(
         &self,
         pass: &mut wgpu::RenderPass<'_>,
         groups: &[Group],
         looks: &Looks,
+        [stems, others]: [&wgpu::RenderPipeline; 2],
+    ) {
+        if self.is_shadow {
+            self.draw_part(pass, (groups, looks), others, Part::FromAbove);
+        } else {
+            self.draw_part(pass, (groups, looks), stems, Part::Stems);
+            self.draw_part(pass, (groups, looks), others, Part::Others);
+        }
+    }
+
+    /// Draw `part` of the meshes with `pipeline`.
+    fn draw_part(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        (groups, looks): (&[Group], &Looks),
         pipeline: &wgpu::RenderPipeline,
+        part: Part,
     ) {
         pass.set_pipeline(pipeline);
         pass.set_vertex_buffer(1, self.instances.buffer().slice(..));
@@ -142,7 +160,7 @@ impl Batch {
                 pass.set_bind_group(2, looks.bind_group(group.look), &[]);
                 bound = Some(group.look);
             }
-            mesh.draw(pass, draw.instances.clone(), self.is_shadow);
+            mesh.draw(pass, draw.instances.clone(), part);
         }
     }
 

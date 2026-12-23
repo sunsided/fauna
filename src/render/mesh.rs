@@ -8,7 +8,7 @@ use game_toolkit::prelude::wgpu::{self, util::DeviceExt};
 
 use super::Instance;
 use crate::math::count;
-use crate::mesh::{PlantMesh, Vertex};
+use crate::mesh::{KIND_STEM, PlantMesh, Vertex};
 
 /// The layout of [`Vertex`].
 pub(super) const VERTEX: wgpu::VertexBufferLayout<'static> = wgpu::VertexBufferLayout {
@@ -30,13 +30,26 @@ pub(super) const INSTANCE: wgpu::VertexBufferLayout<'static> = wgpu::VertexBuffe
     attributes: &wgpu::vertex_attr_array![5 => Float32x4, 6 => Float32x4],
 };
 
+/// Which triangles of a [`GpuMesh`] to draw, in which order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Part {
+    /// The stems.
+    Stems,
+    /// The leaves and moss.
+    Others,
+    /// All, the highest first.
+    FromAbove,
+}
+
 /// A mesh on the GPU.
 pub(super) struct GpuMesh {
-    /// Vertices and indices, unless the mesh is empty. The indices are there twice: as the mesh
-    /// has them, and with the highest triangles first.
+    /// Vertices and indices, unless the mesh is empty. The indices are there twice: the stems
+    /// before the rest, and all with the highest triangles first.
     buffers: Option<(wgpu::Buffer, wgpu::Buffer)>,
     /// Number of indices, of one of the two orders.
     indices: u32,
+    /// Number of indices of stems, at the start.
+    stems: u32,
 }
 
 impl GpuMesh {
@@ -49,7 +62,8 @@ impl GpuMesh {
                 usage,
             })
         };
-        let indices = [&mesh.indices[..], &highest_first(mesh)].concat();
+        let (stems, others) = stems_first(mesh);
+        let indices = [&stems[..], &others, &highest_first(mesh)].concat();
         let buffers = (!mesh.indices.is_empty()).then(|| {
             (
                 buffer(
@@ -68,6 +82,7 @@ impl GpuMesh {
         Self {
             buffers,
             indices: count(mesh.indices.len()),
+            stems: count(stems.len()),
         }
     }
 
@@ -76,15 +91,31 @@ impl GpuMesh {
         self.indices / 3
     }
 
-    /// Draw `instances` of it, with the highest triangles first if `from_above`.
-    pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>, instances: Range<u32>, from_above: bool) {
-        if let Some((vertices, indices)) = &self.buffers {
-            let first = if from_above { self.indices } else { 0 };
+    /// Draw `instances` of its `part`.
+    pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>, instances: Range<u32>, part: Part) {
+        let range = match part {
+            Part::Stems => 0..self.stems,
+            Part::Others => self.stems..self.indices,
+            Part::FromAbove => self.indices..self.indices * 2,
+        };
+        if let Some((vertices, indices)) = &self.buffers
+            && !range.is_empty()
+        {
             pass.set_vertex_buffer(0, vertices.slice(..));
             pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
-            pass.draw_indexed(first..first + self.indices, 0, instances);
+            pass.draw_indexed(range, 0, instances);
         }
     }
+}
+
+/// The indices of the stems of `mesh`, and of the rest, each in the order of the mesh.
+fn stems_first(mesh: &PlantMesh) -> (Vec<u32>, Vec<u32>) {
+    let is_stem = |t: &&[u32; 3]| mesh.vertices[t[0] as usize].normal[3] == KIND_STEM;
+    let (stems, others): (Vec<&[u32; 3]>, Vec<_>) =
+        mesh.indices.as_chunks::<3>().0.iter().partition(is_stem);
+    let flat = |triangles: Vec<&[u32; 3]>| triangles.into_iter().flatten().copied().collect();
+
+    (flat(stems), flat(others))
 }
 
 /// The indices of `mesh`, with the triangles that reach highest first. Seen from the sun, which

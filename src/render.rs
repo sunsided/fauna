@@ -719,9 +719,10 @@ impl Plants {
         if !is_drawn_first {
             self.draw_hiding(&mut target, &pipelines);
         }
-        let pair = [&pipelines.plants, &pipelines.impostors];
+        let [stems, others] = &pipelines.plants;
+        let pipelines_of = ([stems, others], &pipelines.impostors);
         self.batch
-            .draw(&mut target, &self.groups, &self.looks, pair);
+            .draw(&mut target, &self.groups, &self.looks, pipelines_of);
         // Last, so that they darken grass too.
         self.batch
             .draw_spots(&mut target, &self.groups, &pipelines.spots);
@@ -759,9 +760,9 @@ impl Plants {
     /// Draw the depth of the meshes, if the target has one sample, and the grass after it: near
     /// trunks and leaves hide much of the grass.
     fn draw_hiding(&self, target: &mut wgpu::RenderPass<'_>, pipelines: &pipeline::Set) {
-        if let Some(depth) = &pipelines.plant_depth {
+        if let Some([stems, others]) = &pipelines.plant_depth {
             self.batch
-                .draw_meshes(target, &self.groups, &self.looks, depth);
+                .draw_meshes(target, &self.groups, &self.looks, [stems, others]);
         }
         if !self.lawns.is_empty() {
             target.set_pipeline(&pipelines.grass);
@@ -794,7 +795,8 @@ impl Plants {
 
         let pipelines = self.pipelines.shadows();
         let mut pass = cast.begin_render_pass("fauna.shadows");
-        batch.draw(&mut pass, &self.groups, &self.looks, pipelines);
+        let [plants, impostors] = pipelines;
+        batch.draw(&mut pass, &self.groups, &self.looks, ([plants, plants], impostors));
     }
 }
 

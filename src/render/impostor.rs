@@ -7,7 +7,7 @@ use glam::Vec3;
 
 use super::Instance;
 use super::look::{uniform_buffer, uniform_entry};
-use super::mesh::{GpuMesh, GrowBuffer, INSTANCE, VERTEX};
+use super::mesh::{GpuMesh, GrowBuffer, INSTANCE, Part, VERTEX};
 use super::pipeline::BAKE_WGSL;
 use crate::math::{float, index};
 use crate::mesh::{Finish, PlantMesh};
@@ -123,7 +123,9 @@ impl Baker {
             pass.set_pipeline(&self.pipeline);
             pass.set_bind_group(2, species, &[]);
             pass.set_vertex_buffer(1, views.buffer().slice(..));
-            drawn.draw(&mut pass, 0..VIEWS * VIEWS, false);
+            for part in [Part::Stems, Part::Others] {
+                drawn.draw(&mut pass, 0..VIEWS * VIEWS, part);
+            }
         }
         gfx.queue().submit([encoder.finish()]);
 
