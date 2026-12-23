@@ -452,10 +452,21 @@ fn occlusion_at(at: vec2<i32>, far: f32) -> f32 {
     let middle = at / 2;
     var sum = 0.0;
     var weights = 0.0;
-    for (var i = 0; i < 9; i++) {
-        let p = clamp(middle + vec2<i32>(i % 3 - 1, i / 3 - 1), vec2<i32>(0), half_size);
+    // `smoothstep(0, 0.08, x)` with x as a share of `far`, its scale worked out once.
+    let scale = 1.0 / (0.08 * max(far, 0.1));
+    // The texel under the pixel and the four beside it.
+    let around = array<vec2<i32>, 5>(
+        vec2<i32>(0, 0),
+        vec2<i32>(1, 0),
+        vec2<i32>(-1, 0),
+        vec2<i32>(0, 1),
+        vec2<i32>(0, -1),
+    );
+    for (var i = 0; i < 5; i++) {
+        let p = clamp(middle + around[i], vec2<i32>(0), half_size);
         let v = textureLoad(half_ao, p, 0);
-        let w = 1.0 - smoothstep(0.0, 0.08, abs(v.g - far) / max(far, 0.1));
+        let t = clamp(abs(v.g - far) * scale, 0.0, 1.0);
+        let w = 1.0 - t * t * (3.0 - 2.0 * t);
         sum += v.r * w;
         weights += w;
     }
