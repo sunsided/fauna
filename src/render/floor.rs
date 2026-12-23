@@ -1,12 +1,20 @@
 //! The [`Floor`]s as a game-toolkit material.
 
 use game_toolkit::prelude::{Graphics, MaterialDesc, MaterialId, MeshVertex, wgpu};
+use glam::Vec2;
 
 use super::grass::reach;
 use super::photo::FLOORS;
 use crate::floor::Floor;
 use crate::math;
+use crate::seed::{Key, Purpose, Seed};
 use crate::species::{Habit, Species};
+
+/// Texels along an edge of [`noise_texture`].
+const NOISE_SIZE: u32 = 256;
+/// The noise in red, green and blue of [`noise_texture`]: cells of the lattice along an edge,
+/// and octaves. `far_noise` in `shaders/floor.wgsl` mirrors them.
+const NOISE: [(u32, u32); 3] = [(8, 3), (4, 2), (4, 1)];
 
 /// The shader of the material, after the toolkit's own.
 const FLOOR_WGSL: &str = concat!(
@@ -31,7 +39,7 @@ pub fn floor_material(gfx: &mut Graphics) -> MaterialId {
     let look = MaterialDesc::new("fauna.floor", FLOOR_WGSL)
         .with_cull_mode(Some(wgpu::Face::Back))
         .with_texture()
-        .with_material_textures(1);
+        .with_material_textures(2);
     let material = gfx.create_material(&look);
     let size = FLOORS[0].size;
     let layers: Vec<&[u8]> = FLOORS
@@ -41,9 +49,71 @@ pub fn floor_material(gfx: &mut Graphics) -> MaterialId {
     let photos = gfx
         .create_texture_array([size, size], &layers, Some("fauna.floor"))
         .expect("the photos of the floors are all of one size, which every device takes");
-    gfx.set_material_textures(material, &[photos]);
+    let noise = gfx
+        .create_texture_array_linear(
+            [NOISE_SIZE; 2],
+            &[&noise_texture()],
+            Some("fauna.floor.noise"),
+        )
+        .expect("every device takes a texture of 256 by 256 texels");
+    gfx.set_material_textures(material, &[photos, noise]);
 
     material
+}
+
+/// Smooth noise that tiles, in the channels that [`NOISE`] gives, from 0 to 1 around 0.5 as the
+/// shader's `fbm`; alpha is 1. The far look of lawns reads it: one look-up in place of several
+/// octaves of noise per pixel, and the mip levels fade the fine ones with distance.
+fn noise_texture() -> Vec<u8> {
+    let size = math::float(NOISE_SIZE);
+    let mut texels = Vec::with_capacity(math::index(NOISE_SIZE * NOISE_SIZE * 4));
+    for y in 0..NOISE_SIZE {
+        for x in 0..NOISE_SIZE {
+            let at = Vec2::new(math::float(x), math::float(y)) / size;
+            for (channel, &(cells, octaves)) in (0..).zip(&NOISE) {
+                let key = Key::new(Seed(0x6e6f_0000 + channel));
+                let value = tiled_fbm(at, cells, octaves, key);
+                texels.push(math::unorm8(value));
+            }
+            texels.push(255);
+        }
+    }
+
+    texels
+}
+
+/// Gradient noise as `fbm` in `shaders/floor.wgsl`, at `at` from 0 to 1 across a tile of `cells`
+/// cells for the first of `octaves`, twice as many for each next.
+fn tiled_fbm(at: Vec2, cells: u32, octaves: u32, key: Key) -> f32 {
+    let (mut sum, mut total, mut gain) = (0.0, 0.0, 0.5);
+    for octave in 0..octaves {
+        let cells = cells << octave;
+        sum += gain * tiled_noise(at * math::float(cells), cells, key.child(octave));
+        total += gain;
+        gain *= 0.5;
+    }
+
+    sum / total
+}
+
+/// Gradient noise from 0 to 1 at `p`, in cells of a lattice that repeats every `cells`.
+fn tiled_noise(p: Vec2, cells: u32, key: Key) -> f32 {
+    let c = p.floor();
+    let f = p - c;
+    let u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+    let ramp = |dx: u32, dy: u32| {
+        let wrap = |v: f32, d: u32| (math::whole(v, cells) + d) % cells;
+        let angle = key
+            .child(wrap(c.x, dx))
+            .child(wrap(c.y, dy))
+            .unit(Purpose::Angle)
+            * std::f32::consts::TAU;
+        Vec2::from_angle(angle).dot(f - Vec2::new(math::float(dx), math::float(dy)))
+    };
+    let low = math::lerp(ramp(0, 0), ramp(1, 0), u.x);
+    let high = math::lerp(ramp(0, 1), ramp(1, 1), u.x);
+
+    (0.5 + 0.9 * math::lerp(low, high, u.y)).clamp(0.0, 1.0)
 }
 
 /// A vertex of the ground for [`floor_material`], with the shares of the floors there, as
@@ -80,4 +150,26 @@ fn far_grass(grass: &Species) -> [f32; 4] {
         math::lerp(base, palette.accent[i], turned) * 0.8
     };
     [blade(0), blade(1), blade(2), reach(growth)[1]]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_noise_tiles_and_spans_most_of_its_range() {
+        let key = Key::new(Seed(1));
+        for &(cells, octaves) in &NOISE {
+            for step in 0..16 {
+                let along = math::float(step) / 16.0;
+                let at = |x: f32, y: f32| tiled_fbm(Vec2::new(x, y), cells, octaves, key);
+                assert!((at(0.0, along) - at(1.0, along)).abs() < 1e-4);
+                assert!((at(along, 0.0) - at(along, 1.0)).abs() < 1e-4);
+            }
+        }
+        let texels = noise_texture();
+        let reds = texels.iter().step_by(4);
+        let (low, high) = reds.fold((255, 0), |(l, h), &v| (v.min(l), v.max(h)));
+        assert!(low < 80 && high > 175, "{low}..{high}");
+    }
 }

@@ -24,16 +24,13 @@ struct Patch {
     height: f32,
 };
 
-// A random number from 0 to 1 for a cell of the plane.
-fn cell_hash(c: vec2<f32>, salt: u32) -> f32 {
-    let i = vec2<u32>(bitcast<u32>(i32(c.x)), bitcast<u32>(i32(c.y)));
-    return unit(mix_key(mix_key(salt, i.x), i.y));
-}
-
-// The slope of `noise` at the corner `c` of a cell, and how far `f` lies from it.
+// The slope of `noise` at the corner `c` of a cell, and how far `f` lies from it. One hash of the
+// corner gives the direction of the slope, its halves as x and y: no sine and cosine.
 fn ramp(c: vec2<f32>, f: vec2<f32>, salt: u32) -> f32 {
-    let angle = cell_hash(c, salt) * 6.2831853;
-    return dot(vec2<f32>(cos(angle), sin(angle)), f);
+    let i = vec2<u32>(bitcast<u32>(i32(c.x)), bitcast<u32>(i32(c.y)));
+    let h = pcg(i.x * 0x8da6b343u + i.y * 0xd8163841u + salt * 0xcb1ab31fu);
+    let g = vec2<f32>(f32(h & 0xffffu), f32(h >> 16u)) / 32767.5 - 1.0;
+    return dot(g * inverseSqrt(max(dot(g, g), 1e-6)), f);
 }
 
 // Smooth noise from about 0 to 1 with features about one unit of `p` wide. Gradient noise (Perlin,
@@ -155,12 +152,24 @@ fn mulch(p: vec2<f32>, steps: Steps, width: f32) -> Patch {
     return Patch(chips.rgb * mix(0.8, 1.1, patches), chips.a);
 }
 
+// Slow noise that tiles, from `material_texture_1` (`noise_texture` in `src/render/floor.rs`):
+// stretches of a few tens of metres in x, wider ones in y, and broad light and dark in z. Each is
+// one look-up, not some octaves of `noise`.
+fn far_noise(p: vec2<f32>) -> vec3<f32> {
+    // The lattice cells of each channel along the texture, by the size of their features.
+    let stretches = textureSample(material_texture_1, material_sampler, p * (0.18 / 8.0), 0).x;
+    let dry = textureSample(material_texture_1, material_sampler, p * (0.05 / 4.0) + 0.31, 0).y;
+    let broad = textureSample(material_texture_1, material_sampler, p * (0.02 / 4.0) + 0.57, 0).z;
+    return vec3<f32>(stretches, dry, broad);
+}
+
 // A lawn of the linear colour `grass` seen from too far for its blades: tufts with the `ground`
-// between them where they are thin, lush and sparse stretches, and wide drier ones.
-fn far_lawn(p: vec2<f32>, width: f32, grass: vec3<f32>, ground: vec3<f32>) -> vec3<f32> {
+// between them where they are thin, lush and sparse stretches, and wide drier ones, as `slow`
+// from `far_noise` has them.
+fn far_lawn(p: vec2<f32>, width: f32, slow: vec3<f32>, grass: vec3<f32>, ground: vec3<f32>) -> vec3<f32> {
     let tufts = fbm(p * 2.5, width * 2.5, 3, 91u);
-    let stretches = fbm(p * 0.18, width * 0.18, 3, 92u);
-    let dry = smoothstep(0.55, 0.8, fbm(p * 0.05 + 3.1, width * 0.05, 2, 93u));
+    let stretches = slow.x;
+    let dry = smoothstep(0.55, 0.8, slow.y);
     // Blades seen from afar shade each other.
     var color = grass * 0.8 * mix(0.6, 1.15, stretches) * mix(0.8, 1.1, tufts);
     color = mix(color, grass * vec3<f32>(1.3, 1.12, 0.55), dry * 0.45);
@@ -224,7 +233,9 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     color /= max(total, 1e-4);
     height /= max(total, 1e-4);
     // Broad light and dark stretches, so that wide areas do not look flat.
-    color *= mix(0.85, 1.1, noise(p * 0.02, 2u));
+    let slow = far_noise(p);
+    let broad = mix(0.85, 1.1, slow.z);
+    color *= broad;
 
     // Bumps from how the height changes over the screen.
     var n = normalize(in.normal);
@@ -245,7 +256,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let far = distance(in.world, scene.eye_time.xyz);
     let grows = lawn_growth(in.world.xz, open, 0.0);
     let grassy = select(0.0, lawn_share(far, reach), reach > 0.0) * grows;
-    let lawn = far_lawn(p, width, in.color.rgb * mix(0.85, 1.1, noise(p * 0.02, 2u)), linear);
+    let lawn = far_lawn(p, width, slow, in.color.rgb * broad, linear);
     linear = mix(linear, lawn, grassy);
     let light = scene_light(in.world, n) - scene.ambient.rgb + canopy_ambient(n, open);
     return vec4<f32>(scene_fog(in.world, linear * light), 1.0);
