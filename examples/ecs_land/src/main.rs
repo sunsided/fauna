@@ -288,7 +288,7 @@ impl Game for EcsLand {
         if let Some((plants, _)) = &mut self.world.states.flora.0 {
             ctx.gfx.tonemap.exposure = plants.exposure(dt);
         }
-        let size = self.quality.scene_size(ctx.gfx.window_size());
+        let size = self.quality.scene_size(ctx.gfx.window_size(), 1.0);
         ctx.gfx.set_virtual_resolution(size);
         if let Some((plants, land)) = &mut self.world.states.flora.0 {
             // One species a frame, so that the window keeps answering while the land grows.

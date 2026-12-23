@@ -56,6 +56,8 @@ pub struct Args {
     pub screenshot: Option<PathBuf>,
     /// How much the plants may cost.
     pub quality: Quality,
+    /// The share of the window's width and height to draw the scene in, from 0.5 to 1.
+    pub scale: f32,
     /// How to smooth edges; `None` for the default of the quality ([`Self::aa`]).
     pub aa: Option<Aa>,
     /// The time of day, in hours from midnight.
@@ -90,6 +92,7 @@ impl Default for Args {
             moonlight: 1.0,
             screenshot: None,
             quality: Quality::default(),
+            scale: 1.0,
             aa: None,
             hour: 14.0,
             turn: 98.0,
@@ -137,6 +140,7 @@ impl Args {
                 "--moonlight" => parsed.moonlight = value()?.parse()?,
                 "--screenshot" => parsed.screenshot = Some(value()?.into()),
                 "--quality" => parsed.quality = quality(&value()?)?,
+                "--scale" => parsed.scale = value()?.parse::<f32>()?.clamp(0.5, 1.0),
                 "--aa" => parsed.aa = Some(aa(&value()?)?),
                 _ => anyhow::bail!("unknown option {option}"),
             }
@@ -250,6 +254,8 @@ mod tests {
         assert_eq!(dlaa.expect("valid options").aa(), Aa::Dlaa);
         let low = Args::parse("--quality low".split(' ').map(String::from));
         assert_eq!(low.expect("valid options").aa(), Aa::Msaa);
+        let scale = Args::parse("--scale 0.2".split(' ').map(String::from));
+        assert!((scale.expect("valid options").scale - 0.5).abs() < f32::EPSILON);
         assert!(Args::parse("--aa fxaa".split(' ').map(String::from)).is_err());
         assert!(Args::parse(["--seed".into()].into_iter()).is_err());
         assert!(Args::parse(["--tree".into()].into_iter()).is_err());

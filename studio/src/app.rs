@@ -90,6 +90,7 @@ impl Game for App {
             sunlight: args.sunlight,
             moonlight: args.moonlight,
             quality: args.quality,
+            scale: args.scale,
         };
         let mut stage = Stage::new(&mut ctx.gfx, args.aa() == crate::args::Aa::Taa);
         stage.show(&mut ctx.gfx, &request(&controls));
@@ -143,7 +144,7 @@ impl Game for App {
     fn update(&mut self, ctx: &mut Context, dt: f32) {
         // Pixel art stays crisp: smooth scaling would blur its pixels.
         let size = (self.controls.finish != Finish::Pixel)
-            .then(|| self.controls.quality.scene_size(ctx.gfx.window_size()))
+            .then(|| self.controls.quality.scene_size(ctx.gfx.window_size(), self.controls.scale))
             .flatten();
         ctx.gfx.set_virtual_resolution(size);
         self.keys(ctx);

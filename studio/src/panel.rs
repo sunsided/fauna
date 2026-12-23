@@ -61,6 +61,8 @@ pub struct Controls {
     pub moonlight: f32,
     /// How much the plants may cost.
     pub quality: Quality,
+    /// The share of the window's width and height to draw the scene in, scaled up to fill it.
+    pub scale: f32,
 }
 
 /// What the panels show.
@@ -470,6 +472,8 @@ fn quality(ui: &mut Ui, controls: &mut Controls, settings: &mut Settings) {
         controls.quality = quality;
         settings.set_quality(quality);
     }
+    // The panels stay sharp: they are drawn over the scaled-up scene.
+    slider(ui, "Resolution", &mut controls.scale, [0.5, 1.0], Unit::Share);
     ui.label(
         egui::RichText::new("Leaf edges: start with --aa or --quality to change them")
             .small()

@@ -202,14 +202,15 @@ impl Quality {
         }
     }
 
-    /// The size to draw the scene in for a window of `window` pixels: smaller, with the same
-    /// shape, if the window has more pixels than [`Self::pixels`]. `None` for the window's own.
+    /// The size to draw the scene in for a window of `window` pixels: `scale` of its width and
+    /// height, from 0 to 1, and smaller still, with the same shape, if that has more pixels than
+    /// [`Self::pixels`]. `None` for the window's own size.
     /// Give it to `Graphics::set_virtual_resolution`, with the canvas stretched and smooth.
     #[must_use]
-    pub fn scene_size(self, window: (u32, u32)) -> Option<(u32, u32)> {
-        let most = self.pixels()?;
+    pub fn scene_size(self, window: (u32, u32), scale: f32) -> Option<(u32, u32)> {
         let (width, height) = (math::float(window.0), math::float(window.1));
-        let scale = (math::float(most) / (width * height)).sqrt();
+        let most = self.pixels().map_or(f32::INFINITY, math::float);
+        let scale = scale.min((most / (width * height)).sqrt());
         (scale < 1.0).then(|| {
             (
                 math::round(width * scale, window.0).max(1),
@@ -800,11 +801,21 @@ mod tests {
 
     #[test]
     fn scene_size_keeps_small_windows_and_the_shape_of_large_ones() {
-        assert_eq!(Quality::High.scene_size((1600, 1000)), None);
-        assert_eq!(Quality::Ultra.scene_size((5120, 2880)), None);
+        assert_eq!(Quality::High.scene_size((1600, 1000), 1.0), None);
+        assert_eq!(Quality::Ultra.scene_size((5120, 2880), 1.0), None);
 
-        let (width, height) = Quality::High.scene_size((2667, 1667)).expect("too large");
+        let (width, height) = Quality::High.scene_size((2667, 1667), 1.0).expect("too large");
         assert!(width * height <= 2_101_000, "{width} x {height}");
         assert!((math::float(width) / math::float(height) - 1.6).abs() < 0.01);
+    }
+
+    #[test]
+    fn scene_size_scales_down_and_keeps_the_smaller_of_scale_and_cap() {
+        assert_eq!(Quality::Ultra.scene_size((5120, 1440), 0.5), Some((2560, 720)));
+        assert_eq!(Quality::High.scene_size((1600, 1000), 0.75), Some((1200, 750)));
+
+        // Rounding may add up to a row and a column.
+        let (width, height) = Quality::High.scene_size((5120, 1440), 0.9).expect("too large");
+        assert!(width * height <= 2_100_000 + width + height, "{width} x {height}");
     }
 }
