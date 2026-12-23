@@ -272,6 +272,14 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let grassy = select(0.0, lawn_share(far, reach), reach > 0.0) * grows;
     let lawn = far_lawn(p, width, slow, in.color.rgb * broad, linear);
     linear = mix(linear, lawn, grassy);
-    let light = scene_light(in.world, n) - scene.ambient.rgb + canopy_ambient(n, open);
+    // The sun, as the toolkit's `scene_light` gives it less its ambient: fauna lights with no
+    // lamps, probes or the toolkit's occlusion, which `scene_light` would look up at every pixel.
+    let l = scene.dir_direction.xyz;
+    let facing = dot(n, l);
+    var sun = vec3<f32>(0.0);
+    if facing > 0.0 {
+        sun = scene.dir_color.rgb * facing * scene_dir_lit(in.world, n);
+    }
+    let light = sun + canopy_ambient(n, open);
     return vec4<f32>(scene_fog(in.world, linear * light), 1.0);
 }
