@@ -86,12 +86,26 @@ fn photo(layer: i32, p: vec2<f32>, steps: Steps, size: f32, turn: f32) -> vec4<f
     return textureSampleLevel(material_texture_0, material_sampler, r * p, layer, level);
 }
 
+// Patches of about `1 / scale` metres in two octaves, from `material_texture_1`'s alpha
+// (`noise_texture` in `src/render/floor.rs`): one look-up in place of `fbm`. `salt` moves them, so
+// that each floor has its own. Floors are picked in branches, so the level of detail comes from
+// the steps of the pixel, as in `photo`.
+fn floor_noise(p: vec2<f32>, steps: Steps, scale: f32, salt: f32) -> f32 {
+    // The lattice has 32 cells along the texture.
+    let per_texture = scale / 32.0;
+    let texels = f32(textureDimensions(material_texture_1).x) * per_texture;
+    let footprint = sqrt(length(steps.x) * length(steps.y)) * texels;
+    let level = max(log2(max(footprint, 1e-6)), 0.0);
+    let offset = fract(vec2<f32>(0.6180339, 0.7548776) * salt);
+    return textureSampleLevel(material_texture_1, material_sampler, p * per_texture + offset, 0, level).w;
+}
+
 // Moss that grows over the floor in patches a few metres across, more of it where `damp` is high:
 // the share of it at `p`, and its linear colour.
 fn moss_patches(p: vec2<f32>, steps: Steps, width: f32, damp: f32) -> vec4<f32> {
-    let patches = fbm(p * 0.45, width * 0.45, 2, 81u);
+    let patches = floor_noise(p, steps, 0.45, 81.0);
     // Ragged edges: finer noise eats into each patch.
-    let ragged = patches + (noise(p * 2.2, 83u) - 0.5) * 0.3;
+    let ragged = patches + (floor_noise(p, steps, 2.2, 83.0) - 0.5) * 0.3;
     let share = smoothstep(0.58 - 0.2 * damp, 0.78 - 0.2 * damp, ragged);
     return vec4<f32>(photo(MOSS, p, steps, 1.3, 0.7).rgb * 0.8, share);
 }
@@ -99,7 +113,7 @@ fn moss_patches(p: vec2<f32>, steps: Steps, width: f32, damp: f32) -> vec4<f32> 
 // Fallen leaves, more in some places than in others, with moss.
 fn litter(p: vec2<f32>, steps: Steps, width: f32) -> Patch {
     let leaves = photo(LITTER, p, steps, 2.2, 0.0);
-    let cover = fbm(p * 0.8, width * 0.8, 2, 16u);
+    let cover = floor_noise(p, steps, 0.8, 16.0);
     // Where fewer leaves lie, the humus shows darker.
     let color = leaves.rgb * mix(0.65, 1.1, cover);
     let moss = moss_patches(p, steps, width, 1.0 - cover);
@@ -109,7 +123,7 @@ fn litter(p: vec2<f32>, steps: Steps, width: f32) -> Patch {
 // Needles and a few leaves, darker where the ground is damp, with moss.
 fn needles(p: vec2<f32>, steps: Steps, width: f32) -> Patch {
     let needles = photo(NEEDLES, p, steps, 1.8, 0.0);
-    let patches = fbm(p * 0.5, width * 0.5, 2, 23u);
+    let patches = floor_noise(p, steps, 0.5, 23.0);
     let color = needles.rgb * mix(0.65, 1.1, patches);
     let moss = moss_patches(p, steps, width, 1.0 - patches);
     return Patch(mix(color, moss.rgb, moss.a), mix(needles.a, 0.6, moss.a));
@@ -118,14 +132,14 @@ fn needles(p: vec2<f32>, steps: Steps, width: f32) -> Patch {
 // Earth under grass, with old blades, barer here and there.
 fn soil(p: vec2<f32>, steps: Steps, width: f32) -> Patch {
     let earth = photo(SOIL, p, steps, 2.0, 0.0);
-    let bare = smoothstep(0.55, 0.8, fbm(p * 0.35, width * 0.35, 2, 32u));
+    let bare = smoothstep(0.55, 0.8, floor_noise(p, steps, 0.35, 32.0));
     return Patch(earth.rgb * mix(1.0, 0.8, bare), earth.a);
 }
 
 // Dark wet earth with flat puddles that mirror the sky a little.
 fn mud(p: vec2<f32>, steps: Steps, width: f32) -> Patch {
     let earth = photo(MUD, p, steps, 1.8, 0.0);
-    let wet = fbm(p * 0.25, width * 0.25, 3, 42u);
+    let wet = floor_noise(p, steps, 0.25, 42.0);
     let puddle = smoothstep(0.56, 0.6, wet);
     return Patch(mix(earth.rgb, vec3<f32>(0.033, 0.040, 0.040), puddle), mix(earth.a, 0.05, puddle));
 }
@@ -140,7 +154,7 @@ fn sand(p: vec2<f32>, steps: Steps, width: f32) -> Patch {
 // A soft green cushion, lighter where it is dry.
 fn moss(p: vec2<f32>, steps: Steps, width: f32) -> Patch {
     let moss = photo(MOSS, p, steps, 1.5, 0.0);
-    let patches = fbm(p * 0.5, width * 0.5, 2, 62u);
+    let patches = floor_noise(p, steps, 0.5, 62.0);
     let color = mix(moss.rgb, moss.rgb * vec3<f32>(1.3, 1.2, 0.7), smoothstep(0.55, 0.8, patches) * 0.5);
     return Patch(color, moss.a);
 }
@@ -148,7 +162,7 @@ fn moss(p: vec2<f32>, steps: Steps, width: f32) -> Patch {
 // Chips of bark, darker in some places than in others.
 fn mulch(p: vec2<f32>, steps: Steps, width: f32) -> Patch {
     let chips = photo(MULCH, p, steps, 1.2, 0.0);
-    let patches = fbm(p * 0.5, width * 0.5, 2, 72u);
+    let patches = floor_noise(p, steps, 0.5, 72.0);
     return Patch(chips.rgb * mix(0.8, 1.1, patches), chips.a);
 }
 

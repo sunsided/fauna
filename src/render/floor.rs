@@ -11,10 +11,10 @@ use crate::seed::{Key, Purpose, Seed};
 use crate::species::{Habit, Species};
 
 /// Texels along an edge of [`noise_texture`].
-const NOISE_SIZE: u32 = 256;
-/// The noise in red, green and blue of [`noise_texture`]: cells of the lattice along an edge,
-/// and octaves. `far_noise` in `shaders/floor.wgsl` mirrors them.
-const NOISE: [(u32, u32); 3] = [(8, 3), (4, 2), (4, 1)];
+const NOISE_SIZE: u32 = 512;
+/// The noise in the channels of [`noise_texture`]: cells of the lattice along an edge, and
+/// octaves. `far_noise` and `floor_noise` in `shaders/floor.wgsl` mirror them.
+const NOISE: [(u32, u32); 4] = [(8, 3), (4, 2), (4, 1), (32, 2)];
 
 /// The shader of the material, after the toolkit's own.
 const FLOOR_WGSL: &str = concat!(
@@ -55,15 +55,16 @@ pub fn floor_material(gfx: &mut Graphics) -> MaterialId {
             &[&noise_texture()],
             Some("fauna.floor.noise"),
         )
-        .expect("every device takes a texture of 256 by 256 texels");
+        .expect("every device takes a texture of 512 by 512 texels");
     gfx.set_material_textures(material, &[photos, noise]);
 
     material
 }
 
 /// Smooth noise that tiles, in the channels that [`NOISE`] gives, from 0 to 1 around 0.5 as the
-/// shader's `fbm`; alpha is 1. The far look of lawns reads it: one look-up in place of several
-/// octaves of noise per pixel, and the mip levels fade the fine ones with distance.
+/// shader's `fbm`. The far look of lawns and the patches of the floors read it: one look-up in
+/// place of several octaves of noise per pixel, and the mip levels fade the fine ones with
+/// distance.
 fn noise_texture() -> Vec<u8> {
     let size = math::float(NOISE_SIZE);
     let mut texels = Vec::with_capacity(math::index(NOISE_SIZE * NOISE_SIZE * 4));
@@ -75,7 +76,6 @@ fn noise_texture() -> Vec<u8> {
                 let value = tiled_fbm(at, cells, octaves, key);
                 texels.push(math::unorm8(value));
             }
-            texels.push(255);
         }
     }
 
