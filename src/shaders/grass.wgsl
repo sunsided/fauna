@@ -133,6 +133,12 @@ fn vs_grass(tile: TileIn, @builtin(vertex_index) index: u32) -> BladeOut {
     // Along the border of the lawn, blades stand where it covers more than a ragged half.
     let border = covered(tile.cover, uv) > 0.35 + 0.3 * unit(mix_key(key, 9u));
     let grown = clamp((share - rank) / max(share * 0.25, 1e-4), 0.0, 1.0) * f32(border && lives);
+    if grown <= 0.0 {
+        // Nothing to draw: a point outside the view, before any of the work below.
+        var none: BladeOut;
+        none.clip = vec4<f32>(0.0, 0.0, -2.0, 1.0);
+        return none;
+    }
 
     let tuft_height = mix(1.0, 0.55 + 0.9 * unit(mix_key(tuft, 4u)), params.leaf.w);
     let spread = params.shape.y * (unit(mix_key(key, 3u)) * 2.0 - 1.0);
@@ -195,7 +201,7 @@ fn fs_grass(in: BladeOut) -> @location(0) vec4<f32> {
         color *= 1.0 - 0.18 * (1.0 - smoothstep(0.0, 0.35, abs(in.at.y)));
     }
     let view = normalize(scene.eye_time.xyz - in.world);
-    color = plant_shade(Look(color, toward(normalize(in.normal), view), mix(0.15, 0.9, v), 0.0, 0.0, 0.0, sky, 0.0), in.world, open_sky(in.world));
+    color = plant_shade(Look(color, toward(normalize(in.normal), view), mix(0.15, 0.9, v), 0.0, 0.0, 0.0, sky, 0.0, 0.0), in.world, open_sky(in.world));
     if globals.debug.x > 0.5 {
         color = mix(color, vec3<f32>(0.2, 0.5, 0.9) * (0.2 + dot(color, vec3<f32>(0.6))), 0.75);
     }

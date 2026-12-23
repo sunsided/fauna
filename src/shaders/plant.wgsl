@@ -272,7 +272,7 @@ fn shade_plant(in: PlantOut, dither: bool) -> vec4<f32> {
     // strength from about the gloss of ivy.
     let fade = 1.0 - smoothstep(0.5, 2.0, in.what.w);
     let shine = min(s.gloss * 8.0, 1.0) * fade;
-    let look = Look(s.color, normal, s.glow, s.gloss, shine, params.surface.z, s.sky, spread);
+    let look = Look(s.color, normal, s.glow, s.gloss, shine, params.surface.z, s.sky, spread, LEAF_DEPTH);
     // A plant's own leaves are in the map too, and in its `sky` already: count them half.
     var color = plant_shade(look, in.world, sqrt(open_sky(in.world)));
     if globals.debug.x > 0.5 {

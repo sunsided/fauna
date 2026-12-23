@@ -180,7 +180,7 @@ fn shade_impostor(in: CardOut, dither: bool) -> vec4<f32> {
     // of thin stems near the middle falls into their own shadow.
     let near = max(sum.extra.g / share * 2.0 - 1.0, 0.5);
     let surface = in.world + in.toward.xyz * near * in.toward.w;
-    let look = Look(sum.color.rgb / share, n, glow, 0.0, 0.0, 1.0, baked.w, 0.0);
+    let look = Look(sum.color.rgb / share, n, glow, 0.0, 0.0, 1.0, baked.w, 0.0, LEAF_DEPTH);
     var color = plant_shade(look, surface, sqrt(open_sky(surface)));
     if globals.debug.x > 0.5 {
         color = mix(color, level_color(3.0) * (0.2 + dot(color, vec3<f32>(0.6))), 0.75);

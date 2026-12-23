@@ -48,10 +48,14 @@ struct Look {
     sky: f32,
     // How much the normal changes from one pixel to the next, to blur highlights that would flicker.
     spread: f32,
+    // How deep light goes into it before it comes out on the other side, in metres: where the
+    // shadow of the light that comes through is looked up. 0 for where it is lit, which saves a
+    // look-up into the shadow maps: for a blade of grass, which is thinner than that.
+    depth: f32,
 };
 
-// How deep light goes into a leaf before it comes out on the other side, in metres: where the
-// shadow of the light that comes through is looked up.
+// How deep light goes into a leaf before it comes out on the other side, in metres; see
+// `Look.depth`.
 const LEAF_DEPTH: f32 = 0.05;
 
 // The light that `look` at `world` sends to the eye, before fog, under crowns that let `open` of
@@ -80,7 +84,10 @@ fn plant_shade(look: Look, world: vec3<f32>, open: f32) -> vec3<f32> {
         let facing = clamp((vec3<f32>(sun) + wrap) / (1.0 + wrap), vec3<f32>(0.0), vec3<f32>(1.0));
         // Light that comes through is shadowed where it enters, on the far side
         // (`scene_direct_lit`): a leaf that the sun reaches from behind glows.
-        let behind = scene_dir_lit(world - n * LEAF_DEPTH, -n);
+        var behind = lit;
+        if look.depth > 0.0 {
+            behind = scene_dir_lit(world - n * look.depth, -n);
+        }
         // Most light goes on through a leaf in about the direction it came from.
         let ahead = 1.0 + 2.0 * pow(max(dot(-view, l), 0.0), 8.0);
         // Shadow maps take leaves for opaque, but light still comes through a few layers of them:
