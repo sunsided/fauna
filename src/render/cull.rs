@@ -17,6 +17,11 @@ const EDGE: f32 = 0.12;
 const MAX_CELLS: u32 = 64;
 /// How many plants a cell should have on average.
 const PER_CELL: f32 = 24.0;
+/// How much further than to level ground below a shadow may fall, as on a slope down.
+const SLOPE: f32 = 1.5;
+/// The least steepness of the light taken for the length of shadows, as the sine of its height:
+/// at sunrise, shadows would get endless.
+const LOW_SUN: f32 = 0.2;
 
 /// What the camera sees.
 #[derive(Clone, Copy, Debug)]
@@ -35,6 +40,9 @@ pub(super) struct View {
     reach: f32,
     /// How early meshes get coarser: 0.5 for half the usual distance.
     ease: f32,
+    /// For the map of a parallel light: the planes around what the camera sees, and the way the
+    /// light goes. Only what casts a shadow into that needs drawing.
+    camera: Option<([Vec4; 5], Vec3)>,
 }
 
 /// How to change from one level of detail to the next.
@@ -72,6 +80,7 @@ impl View {
             sharpest: f32::INFINITY,
             reach: f32::INFINITY,
             ease,
+            camera: None,
         }
     }
 
@@ -101,9 +110,12 @@ impl View {
         // Parallel light has no perspective.
         let is_directional = Vec3::new(m[0][3], m[1][3], m[2][3]).length() < 1e-6;
         let across = Vec3::new(m[0][0], m[1][0], m[2][0]).length();
+        // Depth grows away from the light.
+        let away = Vec3::new(m[0][2], m[1][2], m[2][2]).normalize_or_zero();
 
         Self {
             planes: planes(m),
+            camera: (is_directional && self.camera.is_none()).then_some((self.planes, away)),
             sharpest: if is_directional {
                 across * half_map
             } else {
@@ -116,6 +128,22 @@ impl View {
     /// The distance of the camera from `p`.
     pub fn distance(&self, p: Vec3) -> f32 {
         p.distance(self.eye)
+    }
+
+    /// Whether a ball reaches into the view and, in the map of a parallel light, casts a shadow
+    /// where the camera sees. The shadow is that of the ball, down to below its foot.
+    fn casts(&self, center: Vec3, radius: f32) -> bool {
+        let Some((camera, away)) = &self.camera else {
+            return self.sees(center, radius);
+        };
+        let steep = (-away.y).max(LOW_SUN);
+        let end = center + *away * (2.0 * radius * SLOPE / steep);
+        // Of a capsule from the ball to where its shadow ends, some is inside each plane.
+        self.sees(center, radius)
+            && camera.iter().all(|p| {
+                let side = |at: Vec3| p.truncate().dot(at) + p.w;
+                side(center).max(side(end)) >= -radius
+            })
     }
 
     /// Whether a ball reaches into the view.
@@ -424,7 +452,7 @@ impl Shown {
             let distance = view.distance(cell.center);
             let is_gone = distance - cell.radius > view.reach;
             if is_gone
-                || !view.sees(cell.center, cell.radius)
+                || !view.casts(cell.center, cell.radius)
                 || horizon.is_some_and(|h| h.hides_ball(cell.center, cell.radius))
             {
                 continue;
@@ -435,7 +463,7 @@ impl Shown {
                 self.add_impostors(plants, view);
                 continue;
             }
-            for plant in plants.iter().filter(|p| view.sees(p.center, p.radius)) {
+            for plant in plants.iter().filter(|p| view.casts(p.center, p.radius)) {
                 self.add(plant, view, settings, (limits, has_impostor), blend);
             }
         }
@@ -584,6 +612,41 @@ mod tests {
     #[test]
     fn a_level_can_be_forced() {
         assert_eq!(levels(2.0, Some(9), &SWITCH_MESH), [Some((2, 1.0)), None]);
+    }
+
+    /// A view of everything with x of at least 0, and the map of a light going along `away`.
+    fn shadow_view(away: Vec3) -> View {
+        let front = Vec4::new(1.0, 0.0, 0.0, 0.0);
+        let camera = View {
+            eye: Vec3::ZERO,
+            planes: [front; 5],
+            scale: 1.0,
+            perspective: true,
+            sharpest: f32::INFINITY,
+            reach: f32::INFINITY,
+            ease: 1.0,
+            camera: None,
+        };
+        // Columns: 100 m across each way, depth along `away`, no perspective.
+        let map = [
+            [0.01, 0.0, away.x, 0.0],
+            [0.0, 0.0, away.y, 0.0],
+            [0.0, 0.01, away.z, 0.0],
+            [0.0, 0.0, 1000.0, 1.0],
+        ];
+        camera.for_shadows(&map)
+    }
+
+    #[test]
+    fn only_plants_that_shade_what_the_camera_sees_cast() {
+        let down = shadow_view(Vec3::NEG_Y);
+        assert!(down.casts(Vec3::new(-2.0, 5.0, 0.0), 3.0));
+        assert!(!down.casts(Vec3::new(-5.0, 5.0, 0.0), 3.0));
+
+        // A low sun throws the shadow of a tree behind the camera into view.
+        let slanted = shadow_view(Vec3::new(1.0, -1.0, 0.0).normalize());
+        assert!(slanted.casts(Vec3::new(-20.0, 5.0, 0.0), 5.0));
+        assert!(!slanted.casts(Vec3::new(-40.0, 5.0, 0.0), 5.0));
     }
 
     #[test]
